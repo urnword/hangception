@@ -1,0 +1,6 @@
+{
+  "builds": {
+    "rasha.exe": "[[\"g++\",[\"-g\",\"-Wall\",\"-Wextra\",\"-std=c++17\",\"-x\",\"c++\",\"rasha.cpp\",\"-o\",\"c:\\\\Users\\\\User\\\\hangception\\\\output\\\\rasha.exe\"]]]"
+  },
+  "hinweis": "Von der Extension \"Phoenix C/C++ Compiler\" angelegt. Dieser Ordner darf geloescht werden."
+}
