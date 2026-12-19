@@ -1,8 +1,8 @@
-// history.cpp  (owner: Member 3, Person B) -- question history + undo snapshots.
+// history.cpp  -- question history (shown on screen) + one pool snapshot per turn (undo).
 #include "history.h"
 #include "state.h"      // pool, poolSize, attempt
 
-// History of the turns already finished (shown on screen).
+// History of the turns already finished.
 string histTexts[MAX_ATTEMPTS + 2];
 bool   histAnswers[MAX_ATTEMPTS + 2];
 int    histCount = 0;
@@ -11,40 +11,53 @@ int    histCount = 0;
 int snapshots[MAX_ATTEMPTS + 2][MAX_WORDS];
 int snapshotSizes[MAX_ATTEMPTS + 2];      // how many words each saved pool had (-1 = nothing saved)
 
-// TODO (P3): histCount = 0, and set every snapshotSizes[i] to -1.
+// Empty the history and forget every snapshot.
 void clearHistory() {
+    histCount = 0;
+    for (int i = 0; i < MAX_ATTEMPTS + 2; i++) snapshotSizes[i] = -1;
 }
 
-// TODO (P3): store text and answer at position histCount, then histCount++.
+// Store one question/guess and the player's answer.
 void addHistory(string text, bool answer) {
+    if (histCount >= MAX_ATTEMPTS + 2) return;
+    histTexts[histCount] = text;
+    histAnswers[histCount] = answer;
+    histCount++;
 }
 
-// TODO (P3): histCount-- if there is at least one entry.
+// Drop the newest entry (if there is one).
 void removeLastHistory() {
+    if (histCount > 0) histCount--;
 }
 
-// TODO (P3): return histCount.
+// Number of entries.
 int historyCount() {
-    return 0;
+    return histCount;
 }
 
-// TODO (P3): return the i-th text ("" if i is out of range).
+// The i-th text ("" if out of range).
 string historyText(int i) {
-    return "";
+    if (i < 0 || i >= histCount) return "";
+    return histTexts[i];
 }
 
-// TODO (P3): return the i-th answer (false if i is out of range).
+// The i-th answer (false if out of range).
 bool historyAnswer(int i) {
-    return false;
+    if (i < 0 || i >= histCount) return false;
+    return histAnswers[i];
 }
 
-// TODO (P3): copy pool[0 .. poolSize-1] into snapshots[attempt], and store poolSize in snapshotSizes[attempt].
-// Called at the START of every turn, before the player answers.
+// Save the pool under the current attempt number. Called at the START of every turn.
 void saveSnapshot() {
+    if (attempt < 1 || attempt > MAX_ATTEMPTS) return;
+    for (int i = 0; i < poolSize; i++) snapshots[attempt][i] = pool[i];
+    snapshotSizes[attempt] = poolSize;
 }
 
-// TODO (P3): if turn is outside 1..MAX_ATTEMPTS, or snapshotSizes[turn] < 0, return false.
-// Otherwise copy snapshots[turn] back into pool, set poolSize = snapshotSizes[turn], return true.
+// Copy the pool saved for 'turn' back. False if nothing was saved for that turn.
 bool restoreSnapshot(int turn) {
-    return false;
+    if (turn < 1 || turn > MAX_ATTEMPTS || snapshotSizes[turn] < 0) return false;
+    poolSize = snapshotSizes[turn];
+    for (int i = 0; i < poolSize; i++) pool[i] = snapshots[turn][i];
+    return true;
 }

@@ -1,78 +1,364 @@
-// display.cpp  (owner: Member 4 - Interface & Presentation)
-// ONLY printing here. Never read input. Never decide game logic.
-// Every stub below prints a "[TODO]" line so the scaffold visibly runs. Replace each one.
+// display.cpp  -- ONLY printing here. Never read input. Never decide game logic.
 #include "display.h"
 #include "history.h"     // historyCount(), historyText(i), historyAnswer(i)
-#include "wordbank.h"    // getWordCount(), getName(i)
+#include "wordbank.h"    // getWordCount(), getName(i), getCategoryName(i), getAlphabeticalOrder()
 #include <iostream>
+#include <cstdio>
+#include <cstdlib>
+#include <csignal>
 
-// TODO (P1): print ~25 blank lines. (No system("cls"), it only works on some computers.)
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
+#endif
+
+static const int INNER = 74;              // content width inside "| " and " |"
+static const int LEFT  = 17;              // width of the hangman column on the board
+static const int RIGHT = INNER - LEFT;    // width of the text column on the board
+
+static volatile std::sig_atomic_t colorOn = 0;   // 1 = ANSI colors are enabled
+
+static const string RESET  = "\033[0m";
+static const string BOLD   = "\033[1m";
+static const string DIM    = "\033[2m";
+static const string RED    = "\033[31m";
+static const string GREEN  = "\033[32m";
+static const string YELLOW = "\033[33m";
+static const string CYAN   = "\033[36m";
+
+// ---------------------------------------------------------------- colors and setup
+
+// Windows 10+ consoles need "virtual terminal processing" switched on for ANSI colors.
+static bool enableAnsiColors() {
+#ifdef _WIN32
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD mode = 0;
+    if (out == INVALID_HANDLE_VALUE || !GetConsoleMode(out, &mode)) return false;
+    return SetConsoleMode(out, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0;
+#else
+    return true;
+#endif
+}
+
+// At program exit: never leave the terminal in a colored state.
+static void resetAtExit() {
+    if (colorOn) cout << RESET;
+    cout << "\n" << flush;
+}
+
+// Ctrl+C: reset the colors, then stop.
+static void onInterrupt(int) {
+    if (colorOn) fputs("\033[0m", stdout);
+    fputs("\n", stdout);
+    fflush(stdout);
+    std::_Exit(130);
+}
+
+// Turn colors on if wanted and possible. Returns true if colors are on.
+bool initDisplay(bool wantColor) {
+    colorOn = (wantColor && enableAnsiColors()) ? 1 : 0;
+    atexit(resetAtExit);
+    signal(SIGINT, onInterrupt);
+    return colorOn != 0;
+}
+
+// Wrap text in a color code (only when colors are on).
+static string paint(string text, string color) {
+    if (!colorOn || color == "") return text;
+    return color + text + RESET;
+}
+
+// Clear the screen: ANSI "clear + home", or enough blank lines to push old text away.
 void clearScreen() {
-    cout << "[TODO] clearScreen\n";
+    if (colorOn) cout << "\033[2J\033[H";
+    else cout << string(30, '\n');
 }
 
-// TODO (P1): show "Attempt n of 9", the question, and the choices (y / n / u = undo).
-void showQuestion(string text, int attempt) {
-    cout << "[TODO] showQuestion: " << text << " (attempt " << attempt << ")\n";
+// ---------------------------------------------------------------- layout helpers
+
+// Cut or pad text with spaces to exactly 'width' characters.
+static string fit(string text, int width) {
+    if ((int)text.length() > width) return text.substr(0, width);
+    return text + string(width - text.length(), ' ');
 }
 
-// TODO (P1): show "Is it <name>?" and the choices.
-void showGuess(string name, int attempt) {
-    cout << "[TODO] showGuess: " << name << " (attempt " << attempt << ")\n";
+// Number as text.
+static string num(int n) {
+    return to_string(n);
 }
 
-// TODO (P1): "Attempt 3 of 9" plus a bar like [###......] (one # per attempt, MAX_ATTEMPTS slots).
-void showAttempts(int attempt) {
-    cout << "[TODO] showAttempts: " << attempt << "\n";
+// +----------...----------+  (78 characters)
+static void printBorder() {
+    cout << "+" << string(INNER + 2, '-') << "+\n";
 }
 
-// TODO (P1): win screen with how many attempts the AI used.
-void showWin(int attemptsUsed) {
-    cout << "[TODO] showWin: " << attemptsUsed << "\n";
+// | text in one color                                                        |
+static void printRow(string text, string color) {
+    cout << "| " << paint(fit(text, INNER), color) << " |\n";
 }
 
-// TODO (P1): "you beat me" screen.
-void showLoss() {
-    cout << "[TODO] showLoss\n";
+// | left text (color)                                         right text (color) |
+static void printSplitRow(string left, string leftColor, string right, string rightColor) {
+    int gap = INNER - (int)right.length();
+    cout << "| " << paint(fit(left, gap), leftColor) << paint(right, rightColor) << " |\n";
 }
 
-// TODO (P1): print the message on its own line.
-void showMessage(string msg) {
-    cout << msg << "\n";
+// Split text into lines of at most widths[k] characters, breaking at spaces.
+// Returns the number of lines (at most maxLines; the last line ends in "..." if cut).
+static int wrapText(string text, const int widths[], int maxLines, string lines[]) {
+    int count = 0;
+    while (text.length() > 0 && count < maxLines) {
+        int width = widths[count];
+        if ((int)text.length() <= width) { lines[count++] = text; text = ""; break; }
+        int cut = (int)text.rfind(' ', width);
+        if (cut <= 0) cut = width;
+        lines[count++] = text.substr(0, cut);
+        text = text.substr(cut);
+        while (text.length() > 0 && text[0] == ' ') text = text.substr(1);
+    }
+    if (text.length() > 0) {
+        string last = fit(lines[count - 1], widths[count - 1] - 4);
+        while (last.length() > 0 && last[last.length() - 1] == ' ') last = last.substr(0, last.length() - 1);
+        lines[count - 1] = last + " ...";
+    }
+    return count;
 }
 
-// TODO (P3)
-void showTitle() {
-    cout << "[TODO] showTitle\n";
+// Print a paragraph wrapped over full-width rows, indented by two spaces.
+static void printParagraph(string text, string color) {
+    int widths[8] = { INNER - 2, INNER - 2, INNER - 2, INNER - 2, INNER - 2, INNER - 2, INNER - 2, INNER - 2 };
+    string lines[8];
+    int count = wrapText(text, widths, 8, lines);
+    for (int i = 0; i < count; i++) printRow("  " + lines[i], color);
 }
 
-// TODO (P3): 1 Play, 2 Dictionary, 3 Rules, 4 Exit.
-void showMainMenu() {
-    cout << "[TODO] showMainMenu\n";
+// ---------------------------------------------------------------- hangman
+
+// Fill rows[0..6] with the gallows picture for 'stage' (0 = empty, 9 = complete).
+static void buildHangman(int stage, string rows[7]) {
+    for (int r = 0; r < 7; r++) rows[r] = "         ";
+    if (stage >= 1) rows[6] = "=========";                       // ground
+    if (stage >= 2) { for (int r = 1; r <= 5; r++) rows[r][6] = '|'; rows[0][6] = '+'; } // pole
+    if (stage >= 3) { rows[0] = "  +---+  "; rows[1][2] = '|'; } // beam + rope
+    if (stage >= 4) rows[2][2] = 'O';                            // head
+    if (stage >= 5) rows[3][2] = '|';                            // body
+    if (stage >= 6) rows[3][1] = '/';                            // left arm
+    if (stage >= 7) rows[3][3] = '\\';                           // right arm
+    if (stage >= 8) rows[4][1] = '/';                            // left leg
+    if (stage >= 9) rows[4][3] = '\\';                           // right leg
 }
 
-// TODO (P3): short explanation of how the game works.
-void showRules() {
-    cout << "[TODO] showRules\n";
-}
-
-// TODO (P3): list every word using getWordCount() and getName(i).
-void showDictionary() {
-    cout << "[TODO] showDictionary\n";
-}
-
-// TODO (P3): print nothing if empty, else "History:" then "1. <text>  yes/no" for each entry.
-void showHistory() {
-    cout << "[TODO] showHistory\n";
-}
-
-// TODO (P3): ASCII art, stage 0 (empty) up to MAX_ATTEMPTS (complete).
-// Hint: string stages[10]; each string is one whole picture with \n between lines; print stages[stage].
+// Print the hangman on its own (stage is clamped to 0..9).
 void drawHangman(int stage) {
-    cout << "[TODO] drawHangman: stage " << stage << "\n";
+    string rows[7];
+    buildHangman(stage < 0 ? 0 : (stage > 9 ? 9 : stage), rows);
+    for (int r = 0; r < 7; r++) cout << "  " << rows[r] << "\n";
 }
 
-// TODO (P3): "No word fits your answers. Did you answer something by mistake?"
+// ---------------------------------------------------------------- game screen sections
+
+// Title bar: name of the game on the left, rightText on the right.
+void showHeader(string rightText) {
+    printBorder();
+    printSplitRow("REVERSE HANGMAN", BOLD + CYAN, rightText, "");
+    printBorder();
+}
+
+// "Attempt 4 of 9  [####.....]"
+static string attemptBar(int attempt) {
+    int filled = attempt > MAX_ATTEMPTS ? MAX_ATTEMPTS : attempt;
+    return "Attempt " + num(attempt) + " of " + num(MAX_ATTEMPTS) + "  [" +
+           string(filled, '#') + string(MAX_ATTEMPTS - filled, '.') + "]";
+}
+
+// Hangman on the left; attempts, word pattern and candidates on the right.
+void showBoard(int stage, int attempt, string pattern, int candidates, string possible) {
+    string art[7], text[7];
+    buildHangman(stage < 0 ? 0 : (stage > 9 ? 9 : stage), art);
+    text[0] = attemptBar(attempt);
+    text[2] = "Word:  " + pattern;
+    text[3] = "Candidates left: " + num(candidates);
+    if (possible != "") {
+        int widths[3] = { RIGHT - 16, RIGHT, RIGHT };
+        string lines[3];
+        int count = wrapText(possible, widths, 3, lines);
+        text[4] = "Still possible: " + lines[0];
+        for (int i = 1; i < count; i++) text[4 + i] = lines[i];
+    }
+    for (int r = 0; r < 7; r++) printRow("  " + fit(art[r], LEFT - 2) + text[r], "");
+    printBorder();
+}
+
+// "History" and one line per finished turn: question (dim) and answer (green/red).
+void showHistory() {
+    printRow("History", BOLD);
+    if (historyCount() == 0) printRow("  (nothing asked yet)", DIM);
+    for (int i = 0; i < historyCount(); i++) {
+        string number = (i + 1 < 10 ? " " : "") + num(i + 1) + ". ";
+        string left = " " + number + fit(historyText(i), INNER - 9);
+        bool yes = historyAnswer(i);
+        printSplitRow(left, DIM, yes ? "yes " : "no  ", yes ? GREEN : RED);
+    }
+    printBorder();
+}
+
+// The keys the player can press during a turn.
+static void printAnswerKeys() {
+    printRow("  [y] yes   [n] no   [u] undo   [q] quit to menu", "");
+}
+
+// The current question (yellow) + keys.
+void showQuestion(string text) {
+    printRow("  " + text, BOLD + YELLOW);
+    printAnswerKeys();
+    printBorder();
+}
+
+// The current guess (yellow) + keys.
+void showGuess(string name) {
+    printRow("  Is it '" + name + "'?", BOLD + YELLOW);
+    printAnswerKeys();
+    printBorder();
+}
+
+// No word in the list fits every answer.
 void showContradiction() {
-    cout << "[TODO] showContradiction\n";
+    printRow("  No word fits your answers.", BOLD + RED);
+    printRow("  Did you answer something by mistake?", "");
+    printRow("  [u] undo my last answer   [q] quit to menu", "");
+    printBorder();
+}
+
+// "I got it in N attempts!" + the word.
+void showWin(int attemptsUsed, string word) {
+    string tries = attemptsUsed == 1 ? " attempt!" : " attempts!";
+    printRow("  I got it in " + num(attemptsUsed) + tries, BOLD + GREEN);
+    printRow("  Your word was: " + word, GREEN);
+    printBorder();
+}
+
+// "You beat me!" (the board above still lists the words that were left).
+void showLoss() {
+    printRow("  You beat me! I could not find your word in " + num(MAX_ATTEMPTS) + " attempts.",
+             BOLD + RED);
+    printBorder();
+}
+
+// What to do after a game.
+void showEndChoices() {
+    printRow("  1  Play again (same category)     2  Main menu", "");
+    printBorder();
+}
+
+// ---------------------------------------------------------------- whole screens
+
+// Main menu: hangman on the left, the choices on the right.
+void showMainMenu() {
+    showHeader("Main menu");
+    string art[7];
+    buildHangman(9, art);
+    string text[7] = {
+        "Think of a secret word. I will try to find it",
+        "in " + num(MAX_ATTEMPTS) + " attempts or less, asking about its spelling.",
+        "",
+        "1  Play",
+        "2  Dictionary",
+        "3  Rules",
+        "4  Exit"
+    };
+    for (int r = 0; r < 7; r++) printRow("  " + fit(art[r], LEFT - 2) + text[r], r >= 3 ? BOLD : "");
+    printBorder();
+}
+
+// List the categories, plus Back.
+void showCategoryMenu(string purpose) {
+    showHeader(purpose);
+    printRow("", "");
+    printRow("  Choose a category:", "");
+    printRow("", "");
+    int count = getCategoryCount();
+    for (int i = 0; i < count; i++) printRow("    " + num(i + 1) + "  " + getCategoryName(i), BOLD);
+    printRow("    " + num(count + 1) + "  Back", "");
+    printRow("", "");
+    printBorder();
+}
+
+// How to play.
+void showRules() {
+    showHeader("Rules");
+    printRow("HOW TO PLAY", BOLD);
+    printRow(" 1. Pick a category, then secretly think of ONE word from it.", "");
+    printRow("    Not sure which words count? Look in the Dictionary.", "");
+    printRow(" 2. I ask yes/no questions about how your word is SPELLED:", "");
+    printRow("    its length, its vowels, its letters and its first letter.", "");
+    printRow(" 3. Sometimes I guess a word. Answer y if I got it right.", "");
+    printRow(" 4. Every question or guess costs me 1 attempt. I have " + num(MAX_ATTEMPTS) + ".", "");
+    printRow(" 5. If I name your word within " + num(MAX_ATTEMPTS) + " attempts, I win.", "");
+    printRow("    If I run out of attempts, YOU win!", "");
+    printRow("", "");
+    printRow("KEYS", BOLD);
+    printRow(" y = yes    n = no    u = undo your previous answer    q = quit to menu", "");
+    printRow("", "");
+    printRow("TIPS", BOLD);
+    printRow(" - Vowels are A, E, I, O and U. Y does not count as a vowel.", "");
+    printRow(" - Never type your word. I only need your yes/no answers.", "");
+    printBorder();
+}
+
+// One page (up to 40 words) of the dictionary, sorted A-Z, in 4 columns of 10.
+void showDictionaryPage(string categoryName, int page, int pageCount) {
+    showHeader("Dictionary: " + categoryName);
+    int order[MAX_WORDS];
+    getAlphabeticalOrder(order);
+    int total = getWordCount();
+    printRow(num(total) + " words, sorted A-Z.  Page " + num(page + 1) + " of " + num(pageCount), DIM);
+    printRow("", "");
+    int first = page * 40;
+    for (int row = 0; row < 10; row++) {
+        string line = "";
+        for (int col = 0; col < 4; col++) {
+            int k = first + col * 10 + row;
+            if (k < total) line += fit((k + 1 < 100 ? " " : "") + num(k + 1) + ". " + getName(order[k]), 18);
+        }
+        printRow(line, "");
+    }
+    printBorder();
+}
+
+// A box with a title and a wrapped notice text (yellow).
+void showNotice(string title, string text) {
+    showHeader(title);
+    printRow("", "");
+    printParagraph(text, YELLOW);
+    printRow("", "");
+    printBorder();
+}
+
+// Shown when the player chooses Exit.
+void showGoodbye() {
+    showHeader("");
+    printRow("  Thanks for playing Reverse Hangman. Bye!", BOLD + GREEN);
+    printBorder();
+}
+
+// ---------------------------------------------------------------- lines under the box
+
+// A notice line ("" = empty line, keeps the layout steady).
+void showMessage(string msg) {
+    cout << "  " << msg << "\n";
+}
+
+// A red line about bad input.
+void showError(string msg) {
+    cout << "  " << paint(msg, RED) << "\n";
+}
+
+// The input prompt.
+void showPrompt() {
+    cout << "  > " << flush;
 }

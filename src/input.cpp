@@ -1,38 +1,59 @@
-// input.cpp  (owner: Member 3, Person B) -- reads and cleans what the player types.
-// Rules: use getline only (never mix with cin >>). Report bad input with showMessage().
+// input.cpp  -- reads and cleans what the player types. Never prints.
+// The caller (controller) decides what to show when the input is bad.
 #include "input.h"
-// #include <iostream>   // you will need this
-// #include "display.h"  // for showMessage()
+#include <iostream>
+#include <cstdlib>
 
-// TODO (P1): read one line from the player and return it.
-// Hint: getline(cin, line). If input has ended (EOF), stop the program with exit(0) to avoid an endless loop.
+// Read one line. If input has ended (EOF / Ctrl+D / Ctrl+Z), stop the program cleanly.
 string readLine() {
-    return "";
+    string line;
+    if (!getline(cin, line)) exit(0);
+    return line;
 }
 
-// TODO (P1): remove spaces at both ends and make the text lowercase. "  YES " -> "yes".
+// Remove spaces, tabs and '\r' at both ends and make A-Z lowercase.
 string trimAndLower(string s) {
-    return s;
+    int start = 0;
+    int end = (int)s.length() - 1;
+    while (start <= end && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r')) start++;
+    while (end >= start && (s[end] == ' ' || s[end] == '\t' || s[end] == '\r')) end--;
+    string out = "";
+    for (int i = start; i <= end; i++) {
+        char c = s[i];
+        if (c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+        out += c;
+    }
+    return out;
 }
 
-// TODO (P1): keep asking until the player types a valid answer.
-//   y / yes -> return 'y'      n / no -> return 'n'      u / undo -> return 'u'
-//   anything else -> showMessage("Please type y, n, or u") and ask again.
+// One cleaned-up line.
+string readCommand() {
+    return trimAndLower(readLine());
+}
+
+// y/yes -> 'y', n/no -> 'n', u/undo -> 'u', q/quit -> 'q', anything else -> '?'.
 char readAnswer() {
-    return 'n';
+    string s = readCommand();
+    if (s == "y" || s == "yes")  return 'y';
+    if (s == "n" || s == "no")   return 'n';
+    if (s == "u" || s == "undo") return 'u';
+    if (s == "q" || s == "quit") return 'q';
+    return '?';
 }
 
-// TODO (P3): read a whole number between low and high (inclusive). Ask again on letters,
-// empty input, or out-of-range numbers. Hint: check every character is a digit, then atoi().
+// A whole number between low and high, or -1 for letters, empty input or out-of-range numbers.
 int readMenuChoice(int low, int high) {
-    return low;
+    string s = readCommand();
+    if (s.length() == 0 || s.length() > 4) return -1;
+    for (int i = 0; i < (int)s.length(); i++) {
+        if (s[i] < '0' || s[i] > '9') return -1;
+    }
+    int number = atoi(s.c_str());
+    if (number < low || number > high) return -1;
+    return number;
 }
 
-// TODO (P3): ask yes/no. Return true for yes.
-bool readPlayAgain() {
-    return false;
-}
-
-// TODO (P3): wait until the player presses Enter.
+// Wait until the player presses Enter.
 void waitForEnter() {
+    readLine();
 }

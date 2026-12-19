@@ -37,6 +37,17 @@
 *.exe
 *.out
 *.app
+game
+test_ai
+test_controller
+test_display
+test_input
+test_wordbank
+test/test_ai
+test/test_controller
+test/test_display
+test/test_input
+test/test_wordbank
 
 # Build directories
 [Bb]uild/
@@ -67,5 +78,6 @@ vcpkg_installed/
 Testing/
 .cache/
 
-# Config files
-.vscode/
+# Config files (keep shared tasks.json tracked)
+.vscode/*
+!.vscode/tasks.json

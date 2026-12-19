@@ -1,14 +1,14 @@
-// input.h  (owner: Member 3, Person B) -- everything the player TYPES. Only reads.
+// input.h  -- everything the player TYPES. Only reads (getline only, never cin >>).
 #ifndef INPUT_H
 #define INPUT_H
 
 #include "config.h"
 
-string readLine();                          // P1  one line via getline (never mix with cin >>)
-string trimAndLower(string s);              // P1  "  YES " -> "yes"
-char   readAnswer();                        // P1  'y', 'n' or 'u'; asks again on bad input
-int    readMenuChoice(int low, int high);   // P3  validated menu number
-bool   readPlayAgain();                     // P3  true = another game
-void   waitForEnter();                      // P3
+string readLine();                          // one line; ends the program cleanly on EOF
+string trimAndLower(string s);              // "  YES " -> "yes"
+string readCommand();                       // readLine() + trimAndLower()
+char   readAnswer();                        // 'y', 'n', 'u', 'q', or '?' for bad input
+int    readMenuChoice(int low, int high);   // number in low..high, or -1 for bad input
+void   waitForEnter();                      // read (and ignore) one line
 
 #endif

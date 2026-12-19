@@ -1,5 +1,5 @@
-// controller.cpp  (owner: Member 3, Person A) -- the game loop.
-// Rule: NEVER cout/cin here. Call Display functions to show, Input functions to read.
+// controller.cpp  -- the program flow: menus, games, turns, undo.
+// Rule: NEVER cout/cin here. Display functions show things, Input functions read things.
 #include "controller.h"
 #include "state.h"
 #include "ai.h"
@@ -8,90 +8,270 @@
 #include "display.h"
 #include "wordbank.h"
 
-// P1: for now just call playGame(). P3: replace with the full menu loop (below).
-// TODO (P3) menu loop:
-//   showTitle()
-//   LOOP: showMainMenu(); choice = readMenuChoice(1, 4)
-//         1 -> playGame(), then while (readPlayAgain()) playGame()
-//         2 -> showDictionary(); waitForEnter()
-//         3 -> showRules();      waitForEnter()
-//         4 -> return
+static string turnNotice = "";   // shown once on the next turn screen (e.g. after an undo)
+
+// ---------------------------------------------------------------- menus
+
+// Main menu loop: 1 Play, 2 Dictionary, 3 Rules, 4 Exit.
 void runProgram() {
-    showMessage("[scaffold] runProgram: project builds. Fill in the TODO functions.");
-    playGame();
+    string error = "";
+    while (true) {
+        clearScreen();
+        showMainMenu();
+        showError(error);
+        showPrompt();
+        int choice = readMenuChoice(1, 4);
+        error = "";
+        if (choice == 1 || choice == 2) {
+            int cat = chooseCategory(choice == 1 ? "Play" : "Dictionary");
+            if (cat < 0) continue;
+            prepareCategory(cat);
+            if (choice == 1) playCategory();
+            else browseDictionary();
+        } else if (choice == 3) {
+            showRulesScreen();
+        } else if (choice == 4) {
+            clearScreen();
+            showGoodbye();
+            return;
+        } else {
+            error = "Please type a number from 1 to 4.";
+        }
+    }
 }
 
-// TODO (P1): pool = every word index 0 .. getWordCount()-1, poolSize = getWordCount(),
-// attempt = 1, then call aiStartGame() and clearHistory().
+// Ask for a category. Returns its index, or -1 for Back.
+int chooseCategory(string purpose) {
+    int count = getCategoryCount();
+    string error = "";
+    while (true) {
+        clearScreen();
+        showCategoryMenu(purpose);
+        showError(error);
+        showPrompt();
+        int choice = readMenuChoice(1, count + 1);
+        if (choice == count + 1) return -1;
+        if (choice > 0) return choice - 1;
+        error = "Please type a number from 1 to " + to_string(count + 1) + ".";
+    }
+}
+
+// Load the category's words (showing any warning) and give them to the AI.
+void prepareCategory(int cat) {
+    category = cat;
+    loadCategory(cat);
+    if (getLoadWarning() != "") {
+        clearScreen();
+        showNotice("Warning", getLoadWarning());
+        showMessage("Press Enter to continue.");
+        showPrompt();
+        waitForEnter();
+    }
+    aiInit(wordNames, wordTiers, wordCount);
+}
+
+// Keep playing games in the current category until the player picks Menu.
+void playCategory() {
+    while (true) {
+        int result = playGame();
+        if (result == QUIT) return;
+        if (askEndChoice(result) != 1) return;
+    }
+}
+
+// ---------------------------------------------------------------- one game
+
+// Pool = every word, attempt = 1, fresh AI memory and history.
 void initGame() {
+    poolSize = getWordCount();
+    for (int i = 0; i < poolSize; i++) pool[i] = i;
+    attempt = 1;
+    turnNotice = "";
+    aiStartGame();
+    clearHistory();
 }
 
-// TODO (P1): one full game.
-//   initGame()
-//   LOOP:
-//     if isOutOfAttempts(): showLoss(); return
-//     aiNextMove(pool, poolSize, attempt)
-//     clearScreen(); drawHangman(attempt - 1); showAttempts(attempt); showHistory()   (hangman + history are P3)
-//     saveSnapshot()                                                                    (P3, before the answer)
-//     result = aiIsGuess ? handleGuessTurn() : handleQuestionTurn()
-//     if result == WON:    showWin(attempt); return
-//     if result == UNDONE: continue
-//     if isPoolEmpty():    if handleContradiction() continue; else return     (P3)
-//     aiRecordTurn()       (once per finished turn)
-//     attempt++
-void playGame() {
+// One full game. Returns WON, LOST or QUIT.
+int playGame() {
+    initGame();
+    while (!isOutOfAttempts()) {
+        aiNextMove(pool, poolSize, attempt);
+        saveSnapshot();
+        int result = playTurn();
+        if (result == WON || result == QUIT) return result;
+        if (result == UNDONE) continue;
+        aiRecordTurn();
+        attempt++;
+    }
+    return LOST;
 }
 
-// TODO (P1): showQuestion(aiText, attempt); c = readAnswer().
-//   'u' (P3): if attempt <= 1 -> showMessage("Nothing to undo yet.") and ask again
-//             else applyUndo(); return UNDONE
-//   'y' or 'n': filterPool(c == 'y'); addHistory(aiText, c == 'y'); return CONTINUE
-// IMPORTANT: filterPool must run BEFORE aiRecordTurn().
-int handleQuestionTurn() {
-    return CONTINUE;
+// Draw the whole game screen for the current turn.
+static void drawTurnScreen(string error) {
+    clearScreen();
+    showHeader("Category: " + getCategoryName(category));
+    string possible = poolSize <= 10 ? joinNames(pool, poolSize) : "";
+    showBoard(attempt - 1, attempt, buildWordPattern(pool, poolSize), poolSize, possible);
+    showHistory();
+    if (aiIsGuess) showGuess(aiText);
+    else showQuestion(aiText);
+    if (error != "") showError(error);
+    else showMessage(turnNotice);
+    showPrompt();
 }
 
-// TODO (P1): showGuess(aiText, attempt); c = readAnswer().
-//   'u' (P3): same as above.
-//   'y': addHistory("Is it " + aiText + "?", true); return WON
-//   'n': removeFromPool(aiGuessIndex); addHistory("Is it " + aiText + "?", false); return CONTINUE
-int handleGuessTurn() {
-    return CONTINUE;
+// Show the AI's move and read the answer until it is valid.
+int playTurn() {
+    string error = "";
+    while (true) {
+        drawTurnScreen(error);
+        char answer = readAnswer();
+        if (answer == 'q') return QUIT;
+        if (answer == 'y' || answer == 'n') {
+            turnNotice = "";
+            return applyAnswer(answer == 'y');
+        }
+        if (answer == 'u' && attempt > 1) {
+            applyUndo();
+            return UNDONE;
+        }
+        if (answer == 'u') error = "Nothing to undo yet.";
+        else error = "Please type y (yes), n (no), u (undo) or q (quit to menu).";
+    }
 }
 
-// TODO (P1): keep only the words where aiAnswerFor(word) == answer. Do it IN PLACE:
-// newSize = 0; for each word in pool: if it matches, pool[newSize] = word, newSize++. Then poolSize = newSize.
+// Use a yes/no answer: win, or shrink the pool and remember the turn.
+int applyAnswer(bool yes) {
+    string line = aiIsGuess ? "Is it '" + aiText + "'?" : aiText;
+    addHistory(line, yes);
+    if (aiIsGuess && yes) return WON;
+    if (aiIsGuess) removeFromPool(aiGuessIndex);
+    else filterPool(yes);
+    if (!isPoolEmpty()) return CONTINUE;
+    return handleContradiction() ? UNDONE : QUIT;
+}
+
+// Keep only the words that give the same answer as the player. Done in place.
 void filterPool(bool answer) {
+    int newSize = 0;
+    for (int i = 0; i < poolSize; i++) {
+        if (aiAnswerFor(pool[i]) == answer) {
+            pool[newSize] = pool[i];
+            newSize++;
+        }
+    }
+    poolSize = newSize;
 }
 
-// TODO (P1): same idea: keep every word except wordIndex.
+// Keep every word except wordIndex.
 void removeFromPool(int wordIndex) {
+    int newSize = 0;
+    for (int i = 0; i < poolSize; i++) {
+        if (pool[i] != wordIndex) {
+            pool[newSize] = pool[i];
+            newSize++;
+        }
+    }
+    poolSize = newSize;
 }
 
-// TODO (P1): true if poolSize == 0.
+// True if no word is left.
 bool isPoolEmpty() {
-    return false;
+    return poolSize == 0;
 }
 
-// TODO (P1): true if attempt > MAX_ATTEMPTS.
+// True once every attempt has been used.
 bool isOutOfAttempts() {
-    return false;
+    return attempt > MAX_ATTEMPTS;
 }
 
-// TODO (P1): MAX_ATTEMPTS - attempt + 1.
+// Attempts the AI still has, counting the current one.
 int attemptsLeft() {
-    return 0;
+    return MAX_ATTEMPTS - attempt + 1;
 }
 
-// TODO (P3): the player's CURRENT answer caused an empty pool.
-//   showContradiction(); showMessage("Type u to undo your last answer, or n to stop.");
-//   if readAnswer() == 'u': restoreSnapshot(attempt); removeLastHistory(); return true
-//   otherwise return false
+// ---------------------------------------------------------------- undo
+
+// The answer just given left no word. Undo it (true) or quit to the menu (false).
 bool handleContradiction() {
-    return false;
+    string error = "";
+    while (true) {
+        clearScreen();
+        showHeader("Category: " + getCategoryName(category));
+        showBoard(attempt, attempt, "-", 0, "");
+        showHistory();
+        showContradiction();
+        showError(error);
+        showPrompt();
+        char answer = readAnswer();
+        if (answer == 'q') return false;
+        if (answer == 'u') {
+            restoreSnapshot(attempt);
+            removeLastHistory();
+            turnNotice = "Your last answer was taken back.";
+            return true;
+        }
+        error = "Please type u (undo) or q (quit to menu).";
+    }
 }
 
-// TODO (P3): take back the PREVIOUS turn's answer. Called when the player presses u on turn 2 or later.
-//   attempt--; restoreSnapshot(attempt); removeLastHistory(); aiUndoTurn();
+// Take back the PREVIOUS turn: pool, history and the AI's memory go back one step.
 void applyUndo() {
+    attempt--;
+    restoreSnapshot(attempt);
+    removeLastHistory();
+    aiUndoTurn();
+    turnNotice = "Took back your answer to turn " + to_string(attempt) + ".";
+}
+
+// ---------------------------------------------------------------- end of game
+
+// Win or loss screen. Returns 1 (play again) or 2 (main menu).
+int askEndChoice(int result) {
+    string error = "";
+    while (true) {
+        clearScreen();
+        showHeader("Category: " + getCategoryName(category));
+        if (result == WON) {
+            int winner[1] = { aiGuessIndex };
+            showBoard(attempt - 1, attempt, buildWordPattern(winner, 1), 1, "");
+        } else {
+            string possible = poolSize <= 10 ? joinNames(pool, poolSize) : "";
+            showBoard(MAX_ATTEMPTS, MAX_ATTEMPTS, buildWordPattern(pool, poolSize), poolSize, possible);
+        }
+        showHistory();
+        if (result == WON) showWin(attempt, aiText);
+        else showLoss();
+        showEndChoices();
+        if (error != "") showError(error);
+        showPrompt();
+        int choice = readMenuChoice(1, 2);
+        if (choice > 0) return choice;
+        error = "Please type 1 or 2.";
+    }
+}
+
+// ---------------------------------------------------------------- dictionary and rules
+
+// Show the current category's words, 40 per page. Enter = next page, b = back.
+void browseDictionary() {
+    int pageCount = (getWordCount() + 39) / 40;
+    for (int page = 0; page < pageCount; page++) {
+        clearScreen();
+        showDictionaryPage(getCategoryName(category), page, pageCount);
+        if (page + 1 < pageCount) showMessage("Press Enter for the next page, or type b to go back.");
+        else showMessage("Press Enter to go back to the menu.");
+        showPrompt();
+        string command = readCommand();
+        if (command == "b" || command == "q") return;
+    }
+}
+
+// Rules screen.
+void showRulesScreen() {
+    clearScreen();
+    showRules();
+    showMessage("Press Enter to go back to the menu.");
+    showPrompt();
+    waitForEnter();
 }

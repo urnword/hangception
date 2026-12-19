@@ -1,24 +1,38 @@
-// display.h  (owner: Member 4 - Interface & Presentation)
-// Display functions ONLY PRINT. They never read input and never decide game logic.
+// display.h  -- display functions ONLY PRINT. They never read input and never decide game logic.
+// Every screen is a box 78 columns wide (74 columns of content) and at most 30 rows tall.
+// A screen is built from sections: showHeader() first, then any of the other show* sections.
 #ifndef DISPLAY_H
 #define DISPLAY_H
 
 #include "config.h"
 
-void clearScreen();                        // P1  blank lines (avoid system("cls"))
-void showQuestion(string text, int attempt);   // P1
-void showGuess(string name, int attempt);      // P1
-void showAttempts(int attempt);            // P1  "Attempt 3 of 9" + bar
-void showWin(int attemptsUsed);            // P1
-void showLoss();                           // P1
-void showMessage(string msg);              // P1  any notice or error
+bool initDisplay(bool wantColor);          // turn ANSI colors on (false = plain text mode)
+void clearScreen();                        // ANSI clear, or blank lines in plain mode
 
-void showTitle();                          // P3
-void showMainMenu();                       // P3  1 Play, 2 Dictionary, 3 Rules, 4 Exit
-void showRules();                          // P3
-void showDictionary();                     // P3  uses getWordCount() / getName(i)
-void showHistory();                        // P3  uses historyCount() / historyText(i) / historyAnswer(i)
-void drawHangman(int stage);               // P3  stage 0 .. MAX_ATTEMPTS
-void showContradiction();                  // P3
+// ---- sections of a screen ----
+void showHeader(string rightText);         // title bar, e.g. "Category: Fruits"
+void showBoard(int stage, int attempt, string pattern, int candidates, string possible);
+void showHistory();                        // uses historyCount() / historyText(i) / historyAnswer(i)
+void showQuestion(string text);            // the current question + the answer keys
+void showGuess(string name);               // "Is it 'kenya'?" + the answer keys
+void showContradiction();                  // no word fits the answers
+void showWin(int attemptsUsed, string word);
+void showLoss();                           // "You beat me!"
+void showEndChoices();                     // 1 play again, 2 main menu
+
+// ---- whole screens (header included) ----
+void showMainMenu();                       // 1 Play, 2 Dictionary, 3 Rules, 4 Exit
+void showCategoryMenu(string purpose);     // categories + Back
+void showRules();
+void showDictionaryPage(string categoryName, int page, int pageCount);
+void showNotice(string title, string text);
+void showGoodbye();
+
+// ---- lines under the box ----
+void showMessage(string msg);              // a notice ("" prints an empty line)
+void showError(string msg);                // a problem with what the player typed (red)
+void showPrompt();                         // "  > " (no newline)
+
+void drawHangman(int stage);               // stage 0 (empty) .. MAX_ATTEMPTS (complete)
 
 #endif

@@ -1,0 +1,178 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build game (g++)",
+            "type": "process",
+            "command": "g++",
+            "args": [
+                "-std=c++11",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                "src/main.cpp",
+                "src/ai.cpp",
+                "src/controller.cpp",
+                "src/display.cpp",
+                "src/history.cpp",
+                "src/input.cpp",
+                "src/state.cpp",
+                "src/wordbank.cpp",
+                "-o",
+                "game"
+            ],
+            "windows": {
+                "args": [
+                    "-std=c++11",
+                    "-O2",
+                    "-Wall",
+                    "-Wextra",
+                    "-static",
+                    "src/main.cpp",
+                    "src/ai.cpp",
+                    "src/controller.cpp",
+                    "src/display.cpp",
+                    "src/history.cpp",
+                    "src/input.cpp",
+                    "src/state.cpp",
+                    "src/wordbank.cpp",
+                    "-o",
+                    "game.exe"
+                ]
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": ["$gcc"],
+            "detail": "Linux/macOS: g++ -std=c++11 -O2 -Wall -Wextra src/*.cpp -o game | Windows (MSYS2 UCRT64): g++ -std=c++11 -O2 -Wall -Wextra -static src/*.cpp -o game.exe"
+        },
+        {
+            "label": "build game (clang++)",
+            "type": "process",
+            "command": "clang++",
+            "args": [
+                "-std=c++11",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                "src/main.cpp",
+                "src/ai.cpp",
+                "src/controller.cpp",
+                "src/display.cpp",
+                "src/history.cpp",
+                "src/input.cpp",
+                "src/state.cpp",
+                "src/wordbank.cpp",
+                "-o",
+                "game"
+            ],
+            "windows": {
+                "args": [
+                    "-std=c++11",
+                    "-O2",
+                    "-Wall",
+                    "-Wextra",
+                    "-static",
+                    "src/main.cpp",
+                    "src/ai.cpp",
+                    "src/controller.cpp",
+                    "src/display.cpp",
+                    "src/history.cpp",
+                    "src/input.cpp",
+                    "src/state.cpp",
+                    "src/wordbank.cpp",
+                    "-o",
+                    "game.exe"
+                ]
+            },
+            "group": "build",
+            "problemMatcher": ["$gcc"],
+            "detail": "clang++ -std=c++11 -O2 -Wall -Wextra src/*.cpp -o game"
+        },
+        {
+            "label": "cross-build windows (x86_64-w64-mingw32-g++)",
+            "type": "process",
+            "command": "x86_64-w64-mingw32-g++",
+            "args": [
+                "-std=c++11",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                "-static",
+                "src/main.cpp",
+                "src/ai.cpp",
+                "src/controller.cpp",
+                "src/display.cpp",
+                "src/history.cpp",
+                "src/input.cpp",
+                "src/state.cpp",
+                "src/wordbank.cpp",
+                "-o",
+                "game.exe"
+            ],
+            "group": "build",
+            "problemMatcher": ["$gcc"],
+            "detail": "x86_64-w64-mingw32-g++ -std=c++11 -O2 -Wall -Wextra -static src/*.cpp -o game.exe"
+        },
+        {
+            "label": "build test",
+            "type": "process",
+            "command": "g++",
+            "args": [
+                "-std=c++11",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                "-Isrc",
+                "test/${input:testName}.cpp",
+                "src/ai.cpp",
+                "src/controller.cpp",
+                "src/display.cpp",
+                "src/history.cpp",
+                "src/input.cpp",
+                "src/state.cpp",
+                "src/wordbank.cpp",
+                "-o",
+                "${input:testName}"
+            ],
+            "windows": {
+                "args": [
+                    "-std=c++11",
+                    "-O2",
+                    "-Wall",
+                    "-Wextra",
+                    "-static",
+                    "-Isrc",
+                    "test/${input:testName}.cpp",
+                    "src/ai.cpp",
+                    "src/controller.cpp",
+                    "src/display.cpp",
+                    "src/history.cpp",
+                    "src/input.cpp",
+                    "src/state.cpp",
+                    "src/wordbank.cpp",
+                    "-o",
+                    "${input:testName}.exe"
+                ]
+            },
+            "problemMatcher": ["$gcc"],
+            "detail": "Build one module test from test/ (e.g. test_wordbank, test_ai)"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "testName",
+            "type": "pickString",
+            "description": "Select the module test to build",
+            "options": [
+                "test_ai",
+                "test_wordbank",
+                "test_controller",
+                "test_display",
+                "test_input"
+            ],
+            "default": "test_wordbank"
+        }
+    ]
+}
