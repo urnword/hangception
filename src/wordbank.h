@@ -15,7 +15,9 @@ int    getCategoryCount();                 // how many categories exist
 string getCategoryName(int category);      // "Fruits", "Countries", ...
 int    findCategory(string name);          // "countries" -> 1, -1 if unknown
 void   setProgramPath(string argv0);       // remember the exe folder (to find data/)
+void   setDataDir(string path);            // override data/ directory ("" = default search)
 bool   loadCategory(int category);         // false = file not found, built-in list loaded
+int    countCategoryWords(int category);   // word count for a category without clobbering state
 string getLoadWarning();                   // problems from the last load ("" = none)
 
 // ---- loading ----
@@ -34,10 +36,21 @@ bool   hasDoubleLetters(string s);         // same letter twice in a row (apple:
 bool   hasRepeatingLetters(string s);      // any letter 2+ times anywhere (banana)
 
 // ---- dictionary and screen support ----
-int    getWordCount();
-string getName(int index);
-void   getAlphabeticalOrder(int order[]);            // word indexes sorted a..z
-string buildWordPattern(int pool[], int poolSize);   // "k _ n _ _", or "?" if lengths differ
-string joinNames(int pool[], int poolSize);          // "kenya, ghana, chile"
+struct PoolHints {
+    bool   valid;          // false when pool is empty
+    int    minLength;
+    int    maxLength;
+    string fromStart;      // length = minLength; uppercase 'A'-'Z' if every word shares it, '_' else
+    string fromEnd;        // length = minLength (left-to-right); uppercase 'A'-'Z' if shared, '_' else
+    string alwaysLetters;  // sorted uppercase letters appearing in every pool word
+    string neverLetters;   // sorted uppercase letters A-Z appearing in no pool word
+};
+
+int       getWordCount();
+string    getName(int index);
+void      getAlphabeticalOrder(int order[]);            // word indexes sorted a..z
+string    buildWordPattern(int pool[], int poolSize);   // "k _ n _ _", or "?" if lengths differ
+PoolHints computePoolHints(int pool[], int poolSize);   // display-only summary of remaining pool
+string    joinNames(int pool[], int poolSize);          // "kenya, ghana, chile"
 
 #endif

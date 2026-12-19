@@ -56,10 +56,17 @@ int chooseCategory(string purpose) {
     }
 }
 
+// Load the category's words and give them to the AI (no UI).
+bool startCategory(int cat) {
+    category = cat;
+    bool ok = loadCategory(cat);
+    aiInit(wordNames, wordTiers, wordCount);
+    return ok;
+}
+
 // Load the category's words (showing any warning) and give them to the AI.
 void prepareCategory(int cat) {
-    category = cat;
-    loadCategory(cat);
+    startCategory(cat);
     if (getLoadWarning() != "") {
         clearScreen();
         showNotice("Warning", getLoadWarning());
@@ -67,7 +74,6 @@ void prepareCategory(int cat) {
         showPrompt();
         waitForEnter();
     }
-    aiInit(wordNames, wordTiers, wordCount);
 }
 
 // Keep playing games in the current category until the player picks Menu.
@@ -91,17 +97,20 @@ void initGame() {
     clearHistory();
 }
 
+// Compute the AI's move for the current turn and save an undo snapshot.
+void prepareTurn() {
+    aiNextMove(pool, poolSize, attempt);
+    saveSnapshot();
+}
+
 // One full game. Returns WON, LOST or QUIT.
 int playGame() {
     initGame();
     while (!isOutOfAttempts()) {
-        aiNextMove(pool, poolSize, attempt);
-        saveSnapshot();
+        prepareTurn();
         int result = playTurn();
-        if (result == WON || result == QUIT) return result;
+        if (result == WON || result == LOST || result == QUIT) return result;
         if (result == UNDONE) continue;
-        aiRecordTurn();
-        attempt++;
     }
     return LOST;
 }
@@ -140,15 +149,25 @@ int playTurn() {
     }
 }
 
-// Use a yes/no answer: win, or shrink the pool and remember the turn.
-int applyAnswer(bool yes) {
+// Apply a yes/no answer without UI: returns WON, NO_WORD_FITS, LOST, or CONTINUE.
+int submitAnswer(bool yes) {
     string line = aiIsGuess ? "Is it '" + aiText + "'?" : aiText;
     addHistory(line, yes);
     if (aiIsGuess && yes) return WON;
     if (aiIsGuess) removeFromPool(aiGuessIndex);
     else filterPool(yes);
-    if (!isPoolEmpty()) return CONTINUE;
-    return handleContradiction() ? UNDONE : QUIT;
+    if (isPoolEmpty()) return NO_WORD_FITS;
+    aiRecordTurn();
+    attempt++;
+    if (isOutOfAttempts()) return LOST;
+    return CONTINUE;
+}
+
+// Use a yes/no answer: win, or shrink the pool and remember the turn.
+int applyAnswer(bool yes) {
+    int result = submitAnswer(yes);
+    if (result == NO_WORD_FITS) return handleContradiction() ? UNDONE : QUIT;
+    return result;
 }
 
 // Keep only the words that give the same answer as the player. Done in place.
@@ -192,6 +211,12 @@ int attemptsLeft() {
 
 // ---------------------------------------------------------------- undo
 
+// Restore pool and history after a contradiction on the current turn (no UI).
+void undoContradiction() {
+    restoreSnapshot(attempt);
+    removeLastHistory();
+}
+
 // The answer just given left no word. Undo it (true) or quit to the menu (false).
 bool handleContradiction() {
     string error = "";
@@ -206,8 +231,7 @@ bool handleContradiction() {
         char answer = readAnswer();
         if (answer == 'q') return false;
         if (answer == 'u') {
-            restoreSnapshot(attempt);
-            removeLastHistory();
+            undoContradiction();
             turnNotice = "Your last answer was taken back.";
             return true;
         }

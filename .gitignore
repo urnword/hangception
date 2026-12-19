@@ -41,11 +41,13 @@ game
 test_ai
 test_controller
 test_display
+test_hints
 test_input
 test_wordbank
 test/test_ai
 test/test_controller
 test/test_display
+test/test_hints
 test/test_input
 test/test_wordbank
 
@@ -81,3 +83,7 @@ Testing/
 # Config files (keep shared tasks.json tracked)
 .vscode/*
 !.vscode/tasks.json
+
+# Node / Electron
+node_modules/
+app/dist/

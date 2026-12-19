@@ -1,0 +1,1238 @@
+/* Bundled local fonts (SIL OFL) — offline only, no CDN */
+@font-face {
+  font-family: 'Cinzel Decorative';
+  src: url('../assets/fonts/CinzelDecorative-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Cinzel Decorative';
+  src: url('../assets/fonts/CinzelDecorative-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Nunito';
+  src: url('../assets/fonts/Nunito-Variable.ttf') format('truetype');
+  font-weight: 200 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Palette from DESIGN.md */
+:root {
+  --midnight: #1b1035;
+  --violet: #5b3a9e;
+  --gold: #f2c14e;
+  --teal: #7be0d6;
+  --cream: #fff3d6;
+
+  --panel-bg: rgba(41, 24, 78, 0.85);
+  --panel-border: rgba(242, 193, 78, 0.45);
+  --shadow: 0 12px 30px rgba(8, 4, 20, 0.55);
+  --ease-state: 300ms ease;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Nunito', sans-serif;
+  color: var(--cream);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(91, 58, 158, 0.42), transparent 62%),
+    radial-gradient(circle at 50% 100%, rgba(123, 224, 214, 0.12), transparent 55%),
+    var(--midnight);
+  user-select: none;
+  overflow: hidden;
+}
+
+.parlor {
+  height: 100%;
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 20px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Screens */
+.screen {
+  display: none;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+}
+
+.screen.active {
+  display: flex;
+}
+
+/* Typography */
+.title {
+  font-family: 'Cinzel Decorative', serif;
+  font-weight: 700;
+  font-size: clamp(2rem, 4.2vw, 2.9rem);
+  color: var(--gold);
+  margin: 0;
+  letter-spacing: 0.03em;
+  text-shadow: 0 3px 16px rgba(242, 193, 78, 0.28);
+}
+
+.subtitle {
+  margin: -4px 0 4px;
+  font-size: 1.05rem;
+  color: rgba(255, 243, 214, 0.82);
+}
+
+.screen-heading {
+  font-family: 'Cinzel Decorative', serif;
+  font-weight: 700;
+  font-size: 1.85rem;
+  color: var(--gold);
+  margin: 0;
+}
+
+.screen-hint {
+  margin: -6px 0 8px;
+  font-size: 1rem;
+  color: rgba(255, 243, 214, 0.8);
+}
+
+/* ================================================================
+   CRYSTAL BALL — layered SVG, gentle bob, glow pulse, expressions, cracks
+   ================================================================ */
+
+.ball-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ball-wrap--menu .crystal-ball {
+  width: 214px;
+  height: 226px;
+}
+
+.ball-wrap--game .crystal-ball {
+  width: 196px;
+  height: 207px;
+}
+
+.ball-wrap--result .crystal-ball {
+  width: 170px;
+  height: 180px;
+}
+
+.crystal-ball {
+  overflow: visible;
+}
+
+/* Continuous gentle bobbing & slow glow pulse */
+@keyframes orb-bob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes orb-glow-pulse {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes orb-fog-drift-a {
+  0%, 100% {
+    transform: translateX(-8px) translateY(0px);
+  }
+  50% {
+    transform: translateX(8px) translateY(-4px);
+  }
+}
+
+@keyframes orb-fog-drift-b {
+  0%, 100% {
+    transform: translateX(9px) translateY(2px);
+  }
+  50% {
+    transform: translateX(-9px) translateY(-3px);
+  }
+}
+
+@keyframes orb-fog-swirl {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes orb-pupil-glance {
+  0%, 100% {
+    transform: translate(-5px, -2px);
+  }
+  50% {
+    transform: translate(5px, -2px);
+  }
+}
+
+@keyframes orb-nervous-flicker {
+  0%, 100% {
+    opacity: 0.92;
+  }
+  20% {
+    opacity: 0.62;
+  }
+  42% {
+    opacity: 0.98;
+  }
+  65% {
+    opacity: 0.56;
+  }
+  80% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes orb-guess-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.035);
+  }
+}
+
+@keyframes orb-sweat-fall {
+  0% {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+
+@keyframes orb-spiral-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.orb-bob {
+  animation: orb-bob 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.orb-pulse-shell {
+  transform-origin: 130px 114px;
+  transition: transform var(--ease-state);
+}
+
+.orb-aura {
+  transform-origin: 130px 114px;
+  animation: orb-glow-pulse 4.8s ease-in-out infinite;
+}
+
+.orb-aura__layer {
+  transition: opacity 340ms ease;
+}
+
+.orb-aura__teal {
+  opacity: 1;
+}
+
+.orb-aura__gold,
+.orb-aura__nervous {
+  opacity: 0;
+}
+
+/* Inner glass color tints */
+.orb-tint {
+  opacity: 0;
+  mix-blend-mode: screen;
+  transition: opacity 340ms ease;
+  pointer-events: none;
+}
+
+.orb-stand-gem {
+  transition: fill 320ms ease;
+}
+
+/* Swirling fog inside orb */
+.orb-fog {
+  transform-origin: 130px 114px;
+  transition: opacity var(--ease-state);
+}
+
+.orb-fog__ribbon--1 {
+  animation: orb-fog-drift-a 6.5s ease-in-out infinite;
+}
+
+.orb-fog__ribbon--2 {
+  animation: orb-fog-drift-b 7.8s ease-in-out infinite;
+}
+
+.orb-fog__ribbon--3 {
+  animation: orb-fog-drift-a 9s ease-in-out infinite reverse;
+}
+
+/* Face layered transitions (smooth 240-340ms, never a hard swap) */
+.brow--left {
+  transform-origin: 99px 84px;
+  transition: transform 300ms ease, opacity 260ms ease;
+}
+
+.brow--right {
+  transform-origin: 161px 84px;
+  transition: transform 300ms ease, opacity 260ms ease;
+}
+
+.eyes-set {
+  transition: opacity 280ms ease, transform 280ms ease;
+}
+
+.eyes-set--normal {
+  opacity: 1;
+}
+
+.eyes-set--happy,
+.eyes-set--spiral {
+  opacity: 0;
+}
+
+.eye--left {
+  transform-origin: 100px 108px;
+  transition: transform 280ms ease;
+}
+
+.eye--right {
+  transform-origin: 160px 108px;
+  transition: transform 280ms ease;
+}
+
+.eye-pupil {
+  transform-origin: center;
+  transform-box: fill-box;
+  transition: transform 300ms ease;
+}
+
+.spiral--left {
+  transform-origin: 100px 108px;
+}
+
+.spiral--right {
+  transform-origin: 160px 108px;
+}
+
+.mouth-variant {
+  opacity: 0;
+  transform-origin: 130px 142px;
+  transform: scale(0.88);
+  transition: opacity 260ms ease, transform 280ms ease;
+}
+
+.face-sweat {
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+/* ---- Expression state mappings (Section 7) ---- */
+
+/* 1. curious: wide eyes, teal glow */
+.crystal-ball[data-expression="curious"] .eye--left,
+.crystal-ball[data-expression="curious"] .eye--right {
+  transform: scale(1.08);
+}
+
+.crystal-ball[data-expression="curious"] .brow--left {
+  transform: translateY(-3px) rotate(-4deg);
+}
+
+.crystal-ball[data-expression="curious"] .brow--right {
+  transform: translateY(-3px) rotate(4deg);
+}
+
+.crystal-ball[data-expression="curious"] .mouth--curious {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* 2. thinking: fog swirls, eyes glance sideways */
+.crystal-ball[data-expression="thinking"] .orb-fog {
+  animation: orb-fog-swirl 5.5s linear infinite;
+}
+
+.crystal-ball[data-expression="thinking"] .eye-pupil {
+  animation: orb-pupil-glance 1.6s ease-in-out infinite;
+}
+
+.crystal-ball[data-expression="thinking"] .brow--left {
+  transform: translateY(-2px) rotate(-6deg);
+}
+
+.crystal-ball[data-expression="thinking"] .brow--right {
+  transform: translateY(2px) rotate(-5deg);
+}
+
+.crystal-ball[data-expression="thinking"] .mouth--thinking {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* 3. confident: smirk, raised brow, gold-tinted glow */
+.crystal-ball[data-expression="confident"] .orb-aura__teal {
+  opacity: 0.35;
+}
+
+.crystal-ball[data-expression="confident"] .orb-aura__gold {
+  opacity: 0.9;
+}
+
+.crystal-ball[data-expression="confident"] .orb-tint--gold {
+  opacity: 0.2;
+}
+
+.crystal-ball[data-expression="confident"] .orb-stand-gem {
+  fill: var(--gold);
+}
+
+.crystal-ball[data-expression="confident"] .eye--left {
+  transform: scaleY(0.84);
+}
+
+.crystal-ball[data-expression="confident"] .eye--right {
+  transform: scaleY(0.92);
+}
+
+.crystal-ball[data-expression="confident"] .brow--left {
+  transform: translateY(2px) rotate(6deg);
+}
+
+.crystal-ball[data-expression="confident"] .brow--right {
+  transform: translateY(-8px) rotate(-10deg);
+}
+
+.crystal-ball[data-expression="confident"] .mouth--confident {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* 4. nervous: sweat drop, flickering glow, worried brows */
+.crystal-ball[data-expression="nervous"] .orb-aura {
+  animation: orb-nervous-flicker 1.35s ease-in-out infinite;
+}
+
+.crystal-ball[data-expression="nervous"] .orb-aura__teal {
+  opacity: 0.35;
+}
+
+.crystal-ball[data-expression="nervous"] .orb-aura__nervous {
+  opacity: 0.95;
+}
+
+.crystal-ball[data-expression="nervous"] .orb-tint--nervous {
+  opacity: 0.16;
+}
+
+.crystal-ball[data-expression="nervous"] .brow--left {
+  transform: translateY(-2px) rotate(-16deg);
+}
+
+.crystal-ball[data-expression="nervous"] .brow--right {
+  transform: translateY(-2px) rotate(16deg);
+}
+
+.crystal-ball[data-expression="nervous"] .eye-pupil {
+  transform: scale(0.84);
+}
+
+.crystal-ball[data-expression="nervous"] .mouth--nervous {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.crystal-ball[data-expression="nervous"] .face-sweat {
+  opacity: 1;
+}
+
+.crystal-ball[data-expression="nervous"] .sweat-drop {
+  animation: orb-sweat-fall 2s ease-in infinite;
+}
+
+/* 5. guessing: ball pulses, eyes narrow */
+.crystal-ball[data-expression="guessing"] .orb-pulse-shell {
+  animation: orb-guess-pulse 1.15s ease-in-out infinite;
+}
+
+.crystal-ball[data-expression="guessing"] .orb-aura__gold {
+  opacity: 0.72;
+}
+
+.crystal-ball[data-expression="guessing"] .orb-tint--guessing {
+  opacity: 0.18;
+}
+
+.crystal-ball[data-expression="guessing"] .orb-stand-gem {
+  fill: var(--gold);
+}
+
+.crystal-ball[data-expression="guessing"] .eye--left,
+.crystal-ball[data-expression="guessing"] .eye--right {
+  transform: scaleY(0.56) scaleX(1.06);
+}
+
+.crystal-ball[data-expression="guessing"] .brow--left {
+  transform: translateY(5px) rotate(12deg);
+}
+
+.crystal-ball[data-expression="guessing"] .brow--right {
+  transform: translateY(5px) rotate(-12deg);
+}
+
+.crystal-ball[data-expression="guessing"] .mouth--guessing {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* 6. triumph: happy eyes, radiant gold glow */
+.crystal-ball[data-expression="triumph"] .orb-aura__teal {
+  opacity: 0.2;
+}
+
+.crystal-ball[data-expression="triumph"] .orb-aura__gold {
+  opacity: 1;
+}
+
+.crystal-ball[data-expression="triumph"] .orb-tint--gold {
+  opacity: 0.28;
+}
+
+.crystal-ball[data-expression="triumph"] .orb-stand-gem {
+  fill: var(--gold);
+}
+
+.crystal-ball[data-expression="triumph"] .eyes-set--normal {
+  opacity: 0;
+}
+
+.crystal-ball[data-expression="triumph"] .eyes-set--happy {
+  opacity: 1;
+}
+
+.crystal-ball[data-expression="triumph"] .brow--left {
+  transform: translateY(-7px) rotate(-8deg);
+}
+
+.crystal-ball[data-expression="triumph"] .brow--right {
+  transform: translateY(-7px) rotate(8deg);
+}
+
+.crystal-ball[data-expression="triumph"] .mouth--triumph {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* 7. shocked: wide eyes, startled mouth, cracks spread */
+.crystal-ball[data-expression="shocked"] .orb-aura__teal {
+  opacity: 0.25;
+}
+
+.crystal-ball[data-expression="shocked"] .orb-aura__nervous {
+  opacity: 0.9;
+}
+
+.crystal-ball[data-expression="shocked"] .orb-tint--nervous {
+  opacity: 0.2;
+}
+
+.crystal-ball[data-expression="shocked"] .eye--left,
+.crystal-ball[data-expression="shocked"] .eye--right {
+  transform: scale(1.18);
+}
+
+.crystal-ball[data-expression="shocked"] .eye-pupil {
+  transform: scale(0.72);
+}
+
+.crystal-ball[data-expression="shocked"] .brow--left {
+  transform: translateY(-9px) rotate(-10deg);
+}
+
+.crystal-ball[data-expression="shocked"] .brow--right {
+  transform: translateY(-9px) rotate(10deg);
+}
+
+.crystal-ball[data-expression="shocked"] .mouth--shocked {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* 8. confused: spiral eyes, crooked brows */
+.crystal-ball[data-expression="confused"] .eyes-set--normal {
+  opacity: 0;
+}
+
+.crystal-ball[data-expression="confused"] .eyes-set--spiral {
+  opacity: 1;
+}
+
+.crystal-ball[data-expression="confused"] .spiral--left {
+  animation: orb-spiral-spin 3.2s linear infinite;
+}
+
+.crystal-ball[data-expression="confused"] .spiral--right {
+  animation: orb-spiral-spin 3.2s linear infinite reverse;
+}
+
+.crystal-ball[data-expression="confused"] .brow--left {
+  transform: translateY(-6px) rotate(-14deg);
+}
+
+.crystal-ball[data-expression="confused"] .brow--right {
+  transform: translateY(3px) rotate(12deg);
+}
+
+.crystal-ball[data-expression="confused"] .mouth--confused {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* ---- Hairline cracks (smoothly appear when attemptsLeft <= 3, vanish on Undo) ---- */
+.crack {
+  opacity: 0;
+  transition: opacity 320ms ease;
+}
+
+.crack-shadow {
+  stroke: rgba(20, 8, 42, 0.72);
+  stroke-width: 3.4;
+  stroke-dasharray: 180;
+  stroke-dashoffset: 180;
+  transition: stroke-dashoffset 360ms ease;
+}
+
+.crack-line {
+  stroke: rgba(255, 243, 214, 0.88);
+  stroke-width: 1.6;
+  stroke-dasharray: 180;
+  stroke-dashoffset: 180;
+  transition: stroke-dashoffset 360ms ease;
+}
+
+.crack-line--twig {
+  stroke-width: 1.15;
+  stroke-opacity: 0.75;
+}
+
+.crystal-ball[data-cracks="1"] .crack--1,
+.crystal-ball[data-cracks="2"] .crack--1,
+.crystal-ball[data-cracks="2"] .crack--2,
+.crystal-ball[data-cracks="3"] .crack--1,
+.crystal-ball[data-cracks="3"] .crack--2,
+.crystal-ball[data-cracks="3"] .crack--3,
+.crystal-ball[data-cracks="4"] .crack--1,
+.crystal-ball[data-cracks="4"] .crack--2,
+.crystal-ball[data-cracks="4"] .crack--3,
+.crystal-ball[data-cracks="4"] .crack--4 {
+  opacity: 1;
+}
+
+.crystal-ball[data-cracks="1"] .crack--1 path,
+.crystal-ball[data-cracks="2"] .crack--1 path,
+.crystal-ball[data-cracks="2"] .crack--2 path,
+.crystal-ball[data-cracks="3"] .crack--1 path,
+.crystal-ball[data-cracks="3"] .crack--2 path,
+.crystal-ball[data-cracks="3"] .crack--3 path,
+.crystal-ball[data-cracks="4"] .crack--1 path,
+.crystal-ball[data-cracks="4"] .crack--2 path,
+.crystal-ball[data-cracks="4"] .crack--3 path,
+.crystal-ball[data-cracks="4"] .crack--4 path {
+  stroke-dashoffset: 0;
+}
+
+/* ================================================================
+   BUTTONS & LAYOUT
+   ================================================================ */
+
+.btn {
+  font-family: 'Nunito', sans-serif;
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  color: var(--cream);
+  background: var(--violet);
+  border: 2px solid var(--panel-border);
+  border-radius: 12px;
+  padding: 12px 22px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(8, 4, 20, 0.35);
+  transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.btn:hover:not(:disabled) {
+  background: #6c47b6;
+  border-color: var(--gold);
+  transform: translateY(-1px);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn--primary {
+  background: var(--gold);
+  color: var(--midnight);
+  border-color: #ffe399;
+}
+
+.btn--primary:hover:not(:disabled) {
+  background: #f8ce69;
+  border-color: var(--cream);
+}
+
+.btn--subtle {
+  background: rgba(91, 58, 158, 0.35);
+  border-color: rgba(255, 243, 214, 0.25);
+}
+
+.btn--subtle:hover:not(:disabled) {
+  background: rgba(91, 58, 158, 0.6);
+  border-color: var(--gold);
+}
+
+.btn--yes {
+  background: #236e6b;
+  border-color: var(--teal);
+  color: var(--cream);
+  min-width: 132px;
+}
+
+.btn--yes:hover:not(:disabled) {
+  background: #2c8884;
+  border-color: #b7f5ef;
+}
+
+.btn--no {
+  background: #6d2c55;
+  border-color: #e48fb9;
+  color: var(--cream);
+  min-width: 132px;
+}
+
+.btn--no:hover:not(:disabled) {
+  background: #873769;
+  border-color: #f7bdd9;
+}
+
+.key-hint {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(27, 16, 53, 0.45);
+  border: 1px solid rgba(255, 243, 214, 0.25);
+  color: rgba(255, 243, 214, 0.85);
+}
+
+/* Menu */
+.menu-buttons {
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  gap: 10px;
+}
+
+/* Categories */
+.category-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+  max-width: 660px;
+  margin: 8px 0;
+}
+
+.category-card {
+  flex: 1 1 220px;
+  max-width: 280px;
+  padding: 22px 20px;
+  background: var(--panel-bg);
+  border: 2px solid var(--panel-border);
+  border-radius: 16px;
+  color: var(--cream);
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  transition: transform 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.category-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--gold);
+  background: rgba(91, 58, 158, 0.65);
+}
+
+.category-card:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+
+.category-card__name {
+  font-family: 'Cinzel Decorative', serif;
+  font-weight: 700;
+  font-size: 1.35rem;
+  color: var(--gold);
+}
+
+.category-card__count {
+  font-size: 0.95rem;
+  color: var(--teal);
+}
+
+.screen-footer {
+  margin-top: 8px;
+}
+
+/* ================================================================
+   GAME SCREEN — Attempt Stars (drop & restore) + Typewriter Question
+   ================================================================ */
+
+.game-top {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.game-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.meta-pill {
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(91, 58, 158, 0.55);
+  border: 1px solid var(--panel-border);
+  color: var(--gold);
+}
+
+.meta-pill--dim {
+  color: var(--teal);
+  border-color: rgba(123, 224, 214, 0.35);
+}
+
+.stars {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 1.65rem;
+  line-height: 1;
+  min-height: 2.1rem;
+}
+
+@keyframes star-fall {
+  0% {
+    transform: translateY(0) scale(1.15) rotate(0deg);
+    opacity: 1;
+    color: var(--gold);
+  }
+  45% {
+    transform: translateY(11px) scale(0.82) rotate(22deg);
+    opacity: 0.25;
+  }
+  100% {
+    transform: translateY(0) scale(0.92) rotate(0deg);
+    opacity: 0.32;
+    color: rgba(255, 243, 214, 0.35);
+  }
+}
+
+@keyframes star-restore {
+  0% {
+    transform: translateY(8px) scale(0.72);
+    opacity: 0.3;
+  }
+  65% {
+    transform: translateY(-3px) scale(1.16);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.star {
+  display: inline-block;
+  transition: color 260ms ease, opacity 260ms ease, transform 260ms ease, text-shadow 260ms ease;
+}
+
+.star--active {
+  color: var(--gold);
+  opacity: 1;
+  text-shadow: 0 0 11px rgba(242, 193, 78, 0.72);
+}
+
+.star--used {
+  color: rgba(255, 243, 214, 0.32);
+  opacity: 0.32;
+  transform: scale(0.92);
+  text-shadow: none;
+}
+
+.star--falling {
+  animation: star-fall 440ms ease-out forwards;
+}
+
+.star--restored {
+  animation: star-restore 340ms ease-out;
+}
+
+.question-panel {
+  width: 100%;
+  max-width: 700px;
+  min-height: 92px;
+  padding: 16px 24px;
+  background: var(--panel-bg);
+  border: 2px solid var(--panel-border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: default;
+}
+
+.turn-badge {
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--midnight);
+  background: var(--gold);
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.question-text {
+  margin: 0;
+  width: 100%;
+  font-size: 1.28rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--cream);
+  overflow-wrap: break-word;
+}
+
+.question-text--thinking {
+  color: rgba(123, 224, 214, 0.88);
+  font-style: italic;
+}
+
+/* Typewriter spans: pending tail reserves layout space so text never jumps or clips */
+.tw-pending {
+  opacity: 0;
+}
+
+/* Plain tile row (tile flip animations are Phase 3) */
+.tile-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tile {
+  width: 42px;
+  height: 46px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 1.25rem;
+  text-transform: uppercase;
+}
+
+.tile--known {
+  background: var(--gold);
+  color: var(--midnight);
+  border: 2px solid #ffe49e;
+}
+
+.tile--unknown {
+  background: rgba(27, 16, 53, 0.85);
+  color: rgba(255, 243, 214, 0.4);
+  border: 2px solid rgba(123, 224, 214, 0.35);
+}
+
+.game-notice {
+  margin: 0;
+  min-height: 1.3em;
+  font-size: 0.92rem;
+  color: var(--gold);
+}
+
+.game-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* Shared card panel (Result, Dictionary, Rules, Error) */
+.panel {
+  width: 100%;
+  max-width: 600px;
+  padding: 26px 30px;
+  background: var(--panel-bg);
+  border: 2px solid var(--panel-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.panel-body {
+  margin: 0;
+  font-size: 1.02rem;
+  line-height: 1.55;
+  color: rgba(255, 243, 214, 0.9);
+}
+
+.result-word {
+  font-family: 'Cinzel Decorative', serif;
+  font-weight: 700;
+  font-size: 1.9rem;
+  letter-spacing: 0.12em;
+  color: var(--teal);
+  padding: 6px 18px;
+  border-radius: 10px;
+  background: rgba(27, 16, 53, 0.65);
+  border: 1px solid rgba(123, 224, 214, 0.4);
+}
+
+.result-detail {
+  margin: 0;
+  font-size: 1.05rem;
+  color: rgba(255, 243, 214, 0.9);
+}
+
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.error-panel {
+  border-color: rgba(228, 143, 185, 0.7);
+}
+
+.error-detail {
+  width: 100%;
+  max-height: 160px;
+  overflow: auto;
+  margin: 0;
+  padding: 12px;
+  text-align: left;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: rgba(255, 243, 214, 0.85);
+  background: rgba(15, 8, 30, 0.75);
+  border: 1px solid rgba(255, 243, 214, 0.2);
+  border-radius: 10px;
+  user-select: text;
+}
+
+/* Hidden dev preview dock (F2 or Ctrl+Shift+D) */
+.debug-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: 268px;
+  padding: 12px;
+  border-radius: 12px;
+  background: rgba(20, 11, 42, 0.94);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--shadow);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.debug-panel[hidden] {
+  display: none;
+}
+
+.debug-panel__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.debug-panel__title {
+  font-weight: 700;
+  color: var(--gold);
+  margin-right: auto;
+}
+
+.debug-panel__grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.debug-panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 243, 214, 0.14);
+}
+
+.debug-panel__label {
+  color: rgba(255, 243, 214, 0.78);
+  font-weight: 700;
+}
+
+.debug-panel__cracks {
+  display: flex;
+  gap: 4px;
+}
+
+.debug-btn {
+  font-family: 'Nunito', sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--cream);
+  background: rgba(91, 58, 158, 0.55);
+  border: 1px solid rgba(255, 243, 214, 0.22);
+  border-radius: 7px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.debug-btn:hover {
+  border-color: var(--gold);
+}
+
+.debug-btn--accent,
+.debug-btn.is-active {
+  background: var(--gold);
+  color: var(--midnight);
+  border-color: #ffe399;
+}
+
+/* ================================================================
+   ACCESSIBILITY — prefers-reduced-motion (calmer motion, no flicker)
+   ================================================================ */
+@media (prefers-reduced-motion: reduce) {
+  .orb-bob,
+  .orb-aura,
+  .orb-fog,
+  .orb-fog__ribbon--1,
+  .orb-fog__ribbon--2,
+  .orb-fog__ribbon--3,
+  .orb-pulse-shell,
+  .eye-pupil,
+  .sweat-drop,
+  .spiral--left,
+  .spiral--right,
+  .star--falling,
+  .star--restored {
+    animation: none !important;
+  }
+
+  .crystal-ball[data-expression="nervous"] .orb-aura {
+    animation: none !important;
+    opacity: 0.92;
+  }
+
+  .crystal-ball[data-expression="nervous"] .sweat-drop {
+    opacity: 1;
+    transform: translateY(4px);
+  }
+
+  .crystal-ball[data-expression="thinking"] .eye-pupil {
+    transform: translateX(4px);
+  }
+}

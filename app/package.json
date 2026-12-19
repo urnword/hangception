@@ -1,0 +1,13 @@
+{
+  "name": "madame-orbs-parlor",
+  "version": "0.1.0",
+  "description": "Madame Orb's Parlor — Electron desktop UI for the Reverse Hangman C++ engine",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}

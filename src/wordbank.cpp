@@ -17,7 +17,12 @@ static string categoryTable[][2] = {
 static const int CATEGORY_COUNT = sizeof(categoryTable) / sizeof(categoryTable[0]);
 
 static string programDir  = "";   // folder of the executable, with a trailing slash
+static string dataDir     = "";   // explicit --data-dir override, with a trailing slash
 static string loadWarning = "";   // problems found by the last load
+
+// Forward declaration for helper used by loadCategory and countCategoryWords.
+static bool loadWordFileInto(string path, string outNames[], int outTiers[],
+                             int& outCount, string& outWarning);
 
 // How many categories exist.
 int getCategoryCount() {
@@ -46,14 +51,34 @@ void setProgramPath(string argv0) {
     else programDir = argv0.substr(0, slash + 1);
 }
 
+// Override the data folder path (--data-dir). Empty string restores the default search.
+void setDataDir(string path) {
+    if (path.length() == 0) {
+        dataDir = "";
+        return;
+    }
+    char last = path[path.length() - 1];
+    if (last != '/' && last != '\\') path += '/';
+    dataDir = path;
+}
+
 // Problems from the last loadCategory / loadWordFile call ("" = none).
 string getLoadWarning() {
     return loadWarning;
 }
 
-// Try the exe folder, then ./data, then ../data. Fall back to the built-in list.
+// Try --data-dir if set; otherwise exe folder, then ./data, then ../data.
+// Fall back to the built-in list.
 bool loadCategory(int category) {
+    if (category < 0 || category >= CATEGORY_COUNT) return false;
     string file = categoryTable[category][1];
+    if (dataDir != "") {
+        if (loadWordFile(dataDir + file)) return true;
+        loadDefaultWords();
+        loadWarning = "Could not find " + dataDir + file + " (or it has no valid words). "
+                      "Using the built-in list of 20 fruits instead.";
+        return false;
+    }
     string places[3] = { programDir + "data/" + file, "data/" + file, "../data/" + file };
     for (int i = 0; i < 3; i++) {
         if (loadWordFile(places[i])) return true;
@@ -62,6 +87,25 @@ bool loadCategory(int category) {
     loadWarning = "Could not find data/" + file + " (or it has no valid words). "
                   "Using the built-in list of 20 fruits instead.";
     return false;
+}
+
+// Count how many words loadCategory(category) would load, without modifying global word state.
+int countCategoryWords(int category) {
+    if (category < 0 || category >= CATEGORY_COUNT) return 0;
+    string file = categoryTable[category][1];
+    string names[MAX_WORDS];
+    int tiers[MAX_WORDS];
+    int count = 0;
+    string warn = "";
+    if (dataDir != "") {
+        if (loadWordFileInto(dataDir + file, names, tiers, count, warn)) return count;
+        return 20;   // built-in fallback list size
+    }
+    string places[3] = { programDir + "data/" + file, "data/" + file, "../data/" + file };
+    for (int i = 0; i < 3; i++) {
+        if (loadWordFileInto(places[i], names, tiers, count, warn)) return count;
+    }
+    return 20;   // built-in fallback list size
 }
 
 // ---------------------------------------------------------------- loading
@@ -98,13 +142,22 @@ static bool isBlankLine(string line) {
     return cleanWord(line) == "";
 }
 
-// Read "name,tier" lines. Skips bad lines and stops at MAX_WORDS. True if any word loaded.
-bool loadWordFile(string path) {
+// True if 'name' is already one of list[0 .. count-1].
+static bool isDuplicateIn(string name, string list[], int count) {
+    for (int i = 0; i < count; i++) {
+        if (list[i] == name) return true;
+    }
+    return false;
+}
+
+// Read "name,tier" lines into caller-provided buffers. True if any valid word loaded.
+static bool loadWordFileInto(string path, string outNames[], int outTiers[],
+                             int& outCount, string& outWarning) {
     ifstream file(path.c_str());
     if (!file) return false;
 
-    wordCount = 0;
-    loadWarning = "";
+    outCount = 0;
+    outWarning = "";
     int badLines = 0;
     bool tooMany = false;
     string line;
@@ -112,24 +165,29 @@ bool loadWordFile(string path) {
         if (isBlankLine(line)) continue;
         string name = cleanWord(getNameFromLine(line));
         int tier = getTierFromLine(line);
-        if (!isValidWord(name) || tier == 0 || isDuplicate(name)) {
+        if (!isValidWord(name) || tier == 0 || isDuplicateIn(name, outNames, outCount)) {
             badLines++;
             continue;
         }
-        if (wordCount == MAX_WORDS) {
+        if (outCount == MAX_WORDS) {
             tooMany = true;
             break;
         }
-        wordNames[wordCount] = name;
-        wordTiers[wordCount] = tier;
-        wordCount++;
+        outNames[outCount] = name;
+        outTiers[outCount] = tier;
+        outCount++;
     }
 
-    if (tooMany) loadWarning = "More than " + numberText(MAX_WORDS) + " words in " + path +
-                               ". Only the first " + numberText(MAX_WORDS) + " were loaded.";
-    if (tooMany && badLines > 0) loadWarning += " ";
-    if (badLines > 0) loadWarning += numberText(badLines) + " bad line(s) skipped in " + path + ".";
-    return wordCount > 0;
+    if (tooMany) outWarning = "More than " + numberText(MAX_WORDS) + " words in " + path +
+                              ". Only the first " + numberText(MAX_WORDS) + " were loaded.";
+    if (tooMany && badLines > 0) outWarning += " ";
+    if (badLines > 0) outWarning += numberText(badLines) + " bad line(s) skipped in " + path + ".";
+    return outCount > 0;
+}
+
+// Read "name,tier" lines. Skips bad lines and stops at MAX_WORDS. True if any word loaded.
+bool loadWordFile(string path) {
+    return loadWordFileInto(path, wordNames, wordTiers, wordCount, loadWarning);
 }
 
 // "apple,1" -> "apple". If there is no comma, return the whole line.
@@ -271,6 +329,76 @@ string buildWordPattern(int pool[], int poolSize) {
         pattern += sharedLetterAt(pool, poolSize, pos);
     }
     return pattern;
+}
+
+// Display-only hints computed from the surviving pool (no printing).
+PoolHints computePoolHints(int pool[], int poolSize) {
+    PoolHints h;
+    h.valid = false;
+    h.minLength = 0;
+    h.maxLength = 0;
+    if (poolSize <= 0) return h;
+
+    h.valid = true;
+    int firstLen = (int)wordNames[pool[0]].length();
+    h.minLength = firstLen;
+    h.maxLength = firstLen;
+    for (int i = 1; i < poolSize; i++) {
+        int len = (int)wordNames[pool[i]].length();
+        if (len < h.minLength) h.minLength = len;
+        if (len > h.maxLength) h.maxLength = len;
+    }
+
+    // Shared letters at each position from the start (0 .. minLength - 1).
+    for (int pos = 0; pos < h.minLength; pos++) {
+        char letter = wordNames[pool[0]][pos];
+        bool same = true;
+        for (int i = 1; i < poolSize; i++) {
+            if (wordNames[pool[i]][pos] != letter) {
+                same = false;
+                break;
+            }
+        }
+        if (same && letter >= 'a' && letter <= 'z') h.fromStart += (char)(letter - 'a' + 'A');
+        else h.fromStart += '_';
+    }
+
+    // Shared letters at each position from the end, ordered left-to-right (length = minLength).
+    // Index pos corresponds to offset (minLength - pos) from the end, i.e. word[len - minLength + pos].
+    for (int pos = 0; pos < h.minLength; pos++) {
+        const string& first = wordNames[pool[0]];
+        char letter = first[first.length() - h.minLength + pos];
+        bool same = true;
+        for (int i = 1; i < poolSize; i++) {
+            const string& w = wordNames[pool[i]];
+            if (w[w.length() - h.minLength + pos] != letter) {
+                same = false;
+                break;
+            }
+        }
+        if (same && letter >= 'a' && letter <= 'z') h.fromEnd += (char)(letter - 'a' + 'A');
+        else h.fromEnd += '_';
+    }
+
+    // Letters present in every remaining word vs no remaining word.
+    int wordHasLetter[26] = { 0 };
+    for (int i = 0; i < poolSize; i++) {
+        bool seen[26] = { false };
+        const string& w = wordNames[pool[i]];
+        for (size_t k = 0; k < w.length(); k++) {
+            if (w[k] >= 'a' && w[k] <= 'z') seen[w[k] - 'a'] = true;
+        }
+        for (int c = 0; c < 26; c++) {
+            if (seen[c]) wordHasLetter[c]++;
+        }
+    }
+    for (int c = 0; c < 26; c++) {
+        char upper = (char)('A' + c);
+        if (wordHasLetter[c] == poolSize) h.alwaysLetters += upper;
+        else if (wordHasLetter[c] == 0) h.neverLetters += upper;
+    }
+
+    return h;
 }
 
 // Pool words joined with ", " in their current order.

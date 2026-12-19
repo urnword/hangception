@@ -8,6 +8,7 @@
 #include "ai.h"
 #include "display.h"
 #include "controller.h"
+#include "json_mode.h"
 using namespace std;
 
 const int SIM_RUNS = 5;   // --sim plays every word this many times (seeds base .. base+4)
@@ -16,6 +17,8 @@ const int SIM_RUNS = 5;   // --sim plays every word this many times (seeds base 
 static void printHelp() {
     cout << "Reverse Hangman - think of a word, the computer finds it.\n\n"
          << "Usage: game [options]\n"
+         << "  --json            JSON Lines protocol over stdin/stdout (for UI frontends)\n"
+         << "  --data-dir <path> path to the data directory containing category word lists\n"
          << "  --sim <category>  AI plays every word of the category " << SIM_RUNS
          << " times, prints stats\n"
          << "  --seed N          fixed random seed (repeatable games / simulations)\n"
@@ -116,17 +119,28 @@ static bool noColorEnv() {
 int main(int argc, char* argv[]) {
     if (argc > 0) setProgramPath(argv[0]);
     bool color = !noColorEnv();
+    bool jsonMode = false;
     bool haveSeed = false;
     unsigned int seed = 0;
     string simCategory = "";
+    string dataDir = "";
 
     for (int i = 1; i < argc; i++) {
         string arg = argv[i];
         if (arg == "--help" || arg == "-h") { printHelp(); return 0; }
         else if (arg == "--no-color") color = false;
+        else if (arg == "--json") jsonMode = true;
+        else if (arg == "--data-dir" && i + 1 < argc) dataDir = argv[++i];
         else if (arg == "--seed" && i + 1 < argc && parseSeed(argv[i + 1], seed)) { i++; haveSeed = true; }
         else if (arg == "--sim" && i + 1 < argc) simCategory = argv[++i];
         else { cout << "Unknown or invalid option: " << arg << "\n\n"; printHelp(); return 1; }
+    }
+
+    if (dataDir != "") setDataDir(dataDir);
+
+    if (jsonMode) {
+        aiSeed(haveSeed ? seed : (unsigned int)time(0));
+        return runJsonMode();
     }
 
     if (simCategory != "") return runSimulation(simCategory, haveSeed ? seed : 1);
