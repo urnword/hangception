@@ -117,19 +117,26 @@
     </section>
 
     <!-- SCREEN 4: RESULT -->
-    <section id="screen-result" class="screen" aria-label="Game Result">
+    <section id="screen-result" class="screen screen--result" aria-label="Game Result">
       <div class="orb-slot orb-slot--result" data-orb-slot="result"></div>
 
       <div class="result-block">
-        <h2 id="result-heading" class="screen-heading"></h2>
+        <p id="result-prefix" class="result-prefix" aria-hidden="true"></p>
+        <h2 id="result-heading" class="screen-heading result-heading"></h2>
         <div id="result-word-tiles" class="tile-row tile-row--result" aria-label="Revealed word" hidden></div>
         <p id="result-detail" class="result-detail"></p>
         <p id="result-skip-hint" class="result-skip-hint" hidden>click or press enter to continue</p>
 
         <div id="result-actions" class="result-actions">
-          <button id="btn-result-undo" class="btn" type="button" hidden>Undo last answer</button>
-          <button id="btn-play-again" class="btn btn--accent" type="button">Play again</button>
-          <button id="btn-result-menu" class="btn btn--subtle" type="button">Main menu</button>
+          <button id="btn-result-undo" class="btn" type="button" hidden>
+            <span class="key-hint">U</span> Undo last answer
+          </button>
+          <button id="btn-play-again" class="btn btn--accent" type="button">
+            <span class="key-hint">P</span> Play again
+          </button>
+          <button id="btn-result-menu" class="btn btn--subtle" type="button">
+            <span class="key-hint">Esc</span> Main menu
+          </button>
         </div>
       </div>
     </section>

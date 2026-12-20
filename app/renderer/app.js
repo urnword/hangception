@@ -55,6 +55,7 @@
   const btnMute = document.getElementById('btn-mute');
 
   // Result screen elements
+  const resultPrefixEl = document.getElementById('result-prefix');
   const resultHeadingEl = document.getElementById('result-heading');
   const resultWordTilesEl = document.getElementById('result-word-tiles');
   const resultDetailEl = document.getElementById('result-detail');
@@ -124,6 +125,10 @@
   let categoryCards = [];
   let categorySelectedIndex = 0;
   let categoryKeydownAttached = false;
+
+  const resultButtons = [btnResultUndo, btnPlayAgain, btnResultMenu];
+  let resultSelectedIndex = 0;
+  let resultKeydownAttached = false;
 
   let currentCategory = null;
   let waitingForEngine = false;
@@ -547,6 +552,113 @@
     categoryKeydownAttached = false;
   }
 
+  function getVisibleResultButtons() {
+    return resultButtons.filter(
+      (btn) => btn && !btn.hidden && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true'
+    );
+  }
+
+  function updateResultSelection(index) {
+    const visible = getVisibleResultButtons();
+    if (visible.length === 0) {
+      resultSelectedIndex = 0;
+      return;
+    }
+    resultSelectedIndex = ((index % visible.length) + visible.length) % visible.length;
+    const activeBtn = visible[resultSelectedIndex];
+    for (const btn of resultButtons) {
+      btn.classList.toggle('btn--accent', btn === activeBtn);
+    }
+  }
+
+  function resetResultSelectionToDefault() {
+    const visible = getVisibleResultButtons();
+    const playAgainIdx = visible.indexOf(btnPlayAgain);
+    updateResultSelection(playAgainIdx >= 0 ? playAgainIdx : 0);
+  }
+
+  function handleResultKeydown(event) {
+    if (currentScreen !== 'result') return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isEditableElement(document.activeElement)) return;
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      btnResultMenu.click();
+      return;
+    }
+
+    if (resultAnimActive) {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        completeResultAnimation();
+      }
+      return;
+    }
+
+    if (resultActionsEl.hidden) return;
+    const visible = getVisibleResultButtons();
+    if (visible.length === 0) return;
+
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      if (resultButtons.includes(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      resultActionsEl.classList.add('is-kb-nav');
+      updateResultSelection(resultSelectedIndex + 1);
+      return;
+    }
+
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      if (resultButtons.includes(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      resultActionsEl.classList.add('is-kb-nav');
+      updateResultSelection(resultSelectedIndex - 1);
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const targetBtn = visible[resultSelectedIndex];
+      if (targetBtn && !targetBtn.disabled) {
+        targetBtn.click();
+      }
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+    if (key === 'p') {
+      if (!btnPlayAgain.hidden && !btnPlayAgain.disabled) {
+        event.preventDefault();
+        const idx = visible.indexOf(btnPlayAgain);
+        if (idx >= 0) updateResultSelection(idx);
+        btnPlayAgain.click();
+      }
+    } else if (key === 'u') {
+      if (!btnResultUndo.hidden && !btnResultUndo.disabled) {
+        event.preventDefault();
+        const idx = visible.indexOf(btnResultUndo);
+        if (idx >= 0) updateResultSelection(idx);
+        btnResultUndo.click();
+      }
+    }
+  }
+
+  function attachResultKeydown() {
+    if (resultKeydownAttached) return;
+    document.addEventListener('keydown', handleResultKeydown);
+    resultKeydownAttached = true;
+  }
+
+  function detachResultKeydown() {
+    if (!resultKeydownAttached) return;
+    document.removeEventListener('keydown', handleResultKeydown);
+    resultKeydownAttached = false;
+  }
+
   function showScreen(name) {
     if (!SCREENS[name]) return;
 
@@ -571,6 +683,14 @@
     } else {
       detachCategoryKeydown();
       categoryListEl.classList.remove('is-kb-nav');
+    }
+
+    if (name === 'result') {
+      resultActionsEl.classList.remove('is-kb-nav');
+      attachResultKeydown();
+    } else {
+      detachResultKeydown();
+      resultActionsEl.classList.remove('is-kb-nav');
     }
 
     if (screenFadeTimer !== null) {
@@ -1288,12 +1408,16 @@
     btnPlayAgain.hidden = !currentCategory;
 
     if (msg.result === 'won') {
+      SCREENS.result.dataset.outcome = 'won';
+      if (resultPrefixEl) resultPrefixEl.textContent = '// TARGET ACQUIRED';
       resultHeadingEl.textContent = voice.getWinLine();
       resultDetailEl.textContent = `${msg.attemptsUsed} of ${msg.maxAttempts} attempts`;
       audio.play('win');
       showScreen('result');
       startWinAnimation(msg.word);
     } else if (msg.result === 'lost') {
+      SCREENS.result.dataset.outcome = 'lost';
+      if (resultPrefixEl) resultPrefixEl.textContent = '// ATTEMPTS DEPLETED';
       if (typeof msg.maxAttempts === 'number') {
         renderAttemptRing(0, msg.maxAttempts);
       }
@@ -1303,6 +1427,8 @@
       showScreen('result');
       startLoseAnimation();
     } else if (msg.result === 'no_word_fits') {
+      SCREENS.result.dataset.outcome = 'no_word_fits';
+      if (resultPrefixEl) resultPrefixEl.textContent = '// SIGNAL LOST';
       setRingOpen(false);
       orb.setState('inconsistent');
       resultHeadingEl.textContent = voice.getNoWordFitsLine();
@@ -1310,11 +1436,14 @@
       btnResultUndo.hidden = false;
       showScreen('result');
     } else {
+      SCREENS.result.dataset.outcome = 'finished';
+      if (resultPrefixEl) resultPrefixEl.textContent = '// SESSION COMPLETE';
       resultHeadingEl.textContent = 'Game over';
       resultDetailEl.textContent = '';
       showScreen('result');
     }
 
+    resetResultSelectionToDefault();
     syncDebugUI();
   }
 
@@ -1435,6 +1564,7 @@
   window.addEventListener('beforeunload', () => {
     detachMenuKeydown();
     detachCategoryKeydown();
+    detachResultKeydown();
   });
 
   // Dictionary filter input
@@ -1561,6 +1691,23 @@
   });
 
   btnResultMenu.addEventListener('click', backToMenu);
+
+  // Sync mouse hover and DOM focus with keyboard result selection
+  resultButtons.forEach((btn) => {
+    const syncHover = () => {
+      resultActionsEl.classList.remove('is-kb-nav');
+      const idx = getVisibleResultButtons().indexOf(btn);
+      if (idx >= 0 && resultSelectedIndex !== idx) {
+        updateResultSelection(idx);
+      }
+    };
+    btn.addEventListener('mouseenter', syncHover);
+    btn.addEventListener('mousemove', syncHover);
+    btn.addEventListener('focus', () => {
+      const idx = getVisibleResultButtons().indexOf(btn);
+      if (idx >= 0) updateResultSelection(idx);
+    });
+  });
 
   // Error screen action
   btnRestart.addEventListener('click', () => {
@@ -1832,12 +1979,6 @@
     if (key === 'm') {
       event.preventDefault();
       audio.toggleMute();
-      return;
-    }
-
-    if (currentScreen === 'result' && resultAnimActive && event.key === 'Enter') {
-      event.preventDefault();
-      completeResultAnimation();
       return;
     }
 

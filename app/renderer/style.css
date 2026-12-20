@@ -253,28 +253,28 @@ body {
 }
 
 .attempt-seg--active {
-  stroke: #4FD1C5;
-  opacity: 0.94;
-  filter: drop-shadow(0 0 4px rgba(79, 209, 197, 0.55));
+  stroke: rgba(79, 209, 197, 0.38);
+  opacity: 0.9;
+  filter: none;
 }
 
 .attempt-seg--used {
-  stroke: rgba(29, 42, 58, 0.72);
-  opacity: 0.78;
+  stroke: rgba(130, 152, 174, 0.25);
+  opacity: 0.14;
 }
 
 @keyframes ring-warn-shimmer {
   0%, 100% {
-    opacity: 0.96;
+    opacity: 0.58;
   }
   50% {
-    opacity: 0.58;
+    opacity: 0.32;
   }
 }
 
 .attempt-seg--warn {
-  stroke: #f59e62;
-  filter: drop-shadow(0 0 5px rgba(245, 158, 98, 0.45));
+  stroke: rgba(245, 158, 98, 0.72);
+  filter: none;
   animation: ring-warn-shimmer 2.6s ease-in-out infinite;
 }
 
@@ -1081,26 +1081,161 @@ body {
    RESULT & SHARED PANELS (Dictionary, Rules, Error)
    ================================================================ */
 
+.screen--result {
+  position: relative;
+  --outcome-color: #4FD1C5;
+  --outcome-glow: rgba(79, 209, 197, 0.42);
+  --outcome-halo: rgba(79, 209, 197, 0.11);
+  --outcome-border: rgba(79, 209, 197, 0.34);
+}
+
+.screen--result[data-outcome='won'] {
+  --outcome-color: #4FD1C5;
+  --outcome-glow: rgba(79, 209, 197, 0.45);
+  --outcome-halo: rgba(79, 209, 197, 0.12);
+  --outcome-border: rgba(79, 209, 197, 0.42);
+}
+
+.screen--result[data-outcome='lost'] {
+  --outcome-color: #F2C14E;
+  --outcome-glow: rgba(242, 193, 78, 0.35);
+  --outcome-halo: rgba(242, 193, 78, 0.09);
+  --outcome-border: rgba(242, 193, 78, 0.34);
+}
+
+.screen--result[data-outcome='no_word_fits'] {
+  --outcome-color: #F6AD55;
+  --outcome-glow: rgba(246, 173, 85, 0.38);
+  --outcome-halo: rgba(252, 129, 129, 0.09);
+  --outcome-border: rgba(246, 173, 85, 0.38);
+}
+
+.screen--result[data-outcome='finished'] {
+  --outcome-color: #E2E8F0;
+  --outcome-glow: rgba(79, 209, 197, 0.3);
+  --outcome-halo: rgba(79, 209, 197, 0.08);
+  --outcome-border: rgba(79, 209, 197, 0.25);
+}
+
+.screen--result::before {
+  content: '';
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  width: min(560px, 80vw);
+  height: min(440px, 64vh);
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, var(--outcome-halo) 0%, transparent 72%);
+  pointer-events: none;
+  z-index: 0;
+  transition: background 320ms ease;
+}
+
+.screen--result > * {
+  position: relative;
+  z-index: 1;
+}
+
 .result-block {
   width: 100%;
-  max-width: 560px;
+  max-width: 600px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
 }
 
-.result-detail {
+.result-prefix {
   margin: 0;
+  min-height: 1.1em;
   font-family: var(--font-mono);
-  font-size: 0.86rem;
-  color: var(--dim);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--outcome-color);
+  opacity: 0.9;
+}
+
+.result-prefix:empty {
+  display: none;
+}
+
+.result-heading {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.75rem, 3.6vw, 2.55rem);
+  line-height: 1.08;
+  letter-spacing: 0.14em;
+  text-indent: 0.14em;
+  text-transform: uppercase;
+  color: var(--outcome-color);
+  text-shadow: 0 0 22px var(--outcome-glow);
+  margin: -2px 0 4px;
+}
+
+.screen--result[data-outcome='lost'] .result-heading {
+  color: #E2E8F0;
+  text-shadow: 0 0 22px rgba(242, 193, 78, 0.42);
+}
+
+.tile-row--result {
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+
+.tile-row--result .tile-face--known {
+  border-color: var(--outcome-border);
+  color: var(--outcome-color);
+  box-shadow: 0 0 14px var(--outcome-halo), inset 0 0 10px var(--outcome-halo);
+}
+
+@keyframes result-tile-pop {
+  0% {
+    transform: scale(0.92);
+  }
+  55% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.tile-row--result .tile-card.is-known {
+  animation: result-tile-pop 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.result-detail {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: #93a8bd;
+  background: rgba(14, 22, 34, 0.72);
+  border: 1px solid rgba(29, 42, 58, 0.95);
+  border-radius: 5px;
+  padding: 5px 12px;
+}
+
+.result-detail::before {
+  content: '// ';
+  color: var(--outcome-color);
+  opacity: 0.8;
+}
+
+.result-detail:empty {
+  display: none;
 }
 
 .result-skip-hint {
   margin: 0;
   font-family: var(--font-mono);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
   color: var(--dim);
   opacity: 0.75;
 }
@@ -1110,11 +1245,62 @@ body {
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .result-actions[hidden] {
   display: none;
+}
+
+.result-actions .btn {
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  padding: 9px 18px;
+  border-radius: 6px;
+  border-color: var(--line);
+  background: rgba(14, 22, 34, 0.6);
+  color: #9cb0c4;
+}
+
+.result-actions .btn:hover:not(:disabled),
+.result-actions .btn:focus-visible:not(:disabled) {
+  border-color: rgba(79, 209, 197, 0.7);
+  background: rgba(79, 209, 197, 0.08);
+  box-shadow: 0 0 16px rgba(79, 209, 197, 0.14);
+  color: #ffffff;
+}
+
+.result-actions .btn.btn--accent {
+  border-color: rgba(79, 209, 197, 0.65);
+  background: rgba(79, 209, 197, 0.1);
+  color: #4FD1C5;
+  box-shadow: 0 0 14px rgba(79, 209, 197, 0.12);
+}
+
+.result-actions .btn.btn--accent:hover:not(:disabled),
+.result-actions .btn.btn--accent:focus-visible:not(:disabled) {
+  border-color: #4FD1C5;
+  background: rgba(79, 209, 197, 0.16);
+  box-shadow: 0 0 18px rgba(79, 209, 197, 0.22);
+  color: #4FD1C5;
+}
+
+.result-actions .btn.btn--accent .key-hint,
+.result-actions .btn:hover:not(:disabled) .key-hint,
+.result-actions .btn:focus-visible:not(:disabled) .key-hint {
+  color: #4FD1C5;
+}
+
+.result-actions.is-kb-nav .btn:not(.btn--accent):hover:not(:disabled) {
+  border-color: var(--line);
+  background: rgba(14, 22, 34, 0.6);
+  box-shadow: none;
+  color: #9cb0c4;
+}
+
+.result-actions.is-kb-nav .btn:not(.btn--accent):hover:not(:disabled) .key-hint {
+  color: var(--dim);
 }
 
 .panel {
