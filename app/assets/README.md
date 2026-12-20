@@ -6,6 +6,7 @@ All UI assets are bundled locally (offline only, no network calls).
 
 - `Inter-Variable.ttf` (`OFL-Inter.txt`) — question text, headings, and buttons
 - `JetBrainsMono-Variable.ttf` (`OFL-JetBrainsMono.txt`) — readouts, tiles, letter strip, status line
+- `Orbitron-Variable.woff2` — main start-screen title (`HACKCEPTION`, weights 700–800)
 
 ## Audio Overrides (`assets/sfx/` and `assets/music/`)
 

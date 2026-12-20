@@ -5,7 +5,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { app, BrowserWindow, Menu, ipcMain, screen } = require('electron');
 
-const APP_NAME = 'Hangception';
+const APP_NAME = 'Hackception';
 const MIN_WINDOW_WIDTH = 960;
 const MIN_WINDOW_HEIGHT = 560;
 const DEFAULT_WINDOW_WIDTH = 1080;

@@ -1,7 +1,7 @@
 {
-  "name": "hangception",
+  "name": "hackception",
   "version": "0.1.0",
-  "description": "Hangception — Reverse Hangman desktop app",
+  "description": "Hackception — Reverse Hangman desktop app",
   "private": true,
   "main": "main.js",
   "scripts": {
@@ -12,8 +12,8 @@
     "dist:win": "npm run stage:engine && electron-builder --win portable nsis --x64"
   },
   "build": {
-    "appId": "com.hangception.app",
-    "productName": "Hangception",
+    "appId": "com.hackception.app",
+    "productName": "Hackception",
     "directories": {
       "output": "dist"
     },

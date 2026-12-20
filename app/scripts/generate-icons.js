@@ -2,7 +2,7 @@
 
 // Generates app/assets/icons/icon.png (512x512) and app/assets/icons/icon.ico
 // (16, 32, 48, 64, 128, 256 px PNG-encoded frames) using pure Node.js (zero dependencies).
-// Visual: Hangception particle orb + thin hairline ring on --bg (#070b12).
+// Visual: Hackception particle orb + thin hairline ring on --bg (#070b12).
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');

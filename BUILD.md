@@ -1,4 +1,4 @@
-# Building & Packaging Hangception
+# Building & Packaging Hackception
 
 Each desktop target is built on its own operating system (Linux builds the `AppImage`; Windows
 builds the `portable` and `nsis` `.exe` installers).
@@ -66,7 +66,7 @@ What this runs:
    keeps its executable bit (`scripts/after-pack.js`).
 
 **Output artifact:**
-- `app/dist/Hangception-0.1.0-linux-x86_64.AppImage`
+- `app/dist/Hackception-0.1.0-linux-x86_64.AppImage`
 
 ### Manual C++ engine build on Linux (optional)
 
@@ -84,8 +84,8 @@ npx electron-builder --linux AppImage --x64
 ### Running the AppImage on Linux
 
 ```sh
-chmod +x app/dist/Hangception-0.1.0-linux-x86_64.AppImage
-./app/dist/Hangception-0.1.0-linux-x86_64.AppImage
+chmod +x app/dist/Hackception-0.1.0-linux-x86_64.AppImage
+./app/dist/Hackception-0.1.0-linux-x86_64.AppImage
 ```
 
 > **Note (Ubuntu 24.04 & restricted user namespaces):** Some Linux distributions restrict
@@ -93,7 +93,7 @@ chmod +x app/dist/Hangception-0.1.0-linux-x86_64.AppImage
 > starting inside an AppImage. On those systems, launch with `--no-sandbox`:
 >
 > ```sh
-> ./Hangception-0.1.0-linux-x86_64.AppImage --no-sandbox
+> ./Hackception-0.1.0-linux-x86_64.AppImage --no-sandbox
 > ```
 >
 > The game and bundled C++ engine work normally with `--no-sandbox`.
@@ -118,8 +118,8 @@ What this runs:
    and an NSIS installer.
 
 **Output artifacts:**
-- `app\dist\Hangception-0.1.0-win-x64-portable.exe` (standalone portable build)
-- `app\dist\Hangception-0.1.0-win-x64-setup.exe` (NSIS installer)
+- `app\dist\Hackception-0.1.0-win-x64-portable.exe` (standalone portable build)
+- `app\dist\Hackception-0.1.0-win-x64-setup.exe` (NSIS installer)
 
 ### Manual C++ engine build on Windows (optional)
 
