@@ -43,9 +43,9 @@
     </section>
 
     <!-- SCREEN 2: CATEGORY PICK -->
-    <section id="screen-categories" class="screen" aria-label="Choose a Category">
-      <h2 class="screen-heading">Choose a category</h2>
-      <p class="screen-hint">Pick a list, then think of one word from it.</p>
+    <section id="screen-categories" class="screen screen--categories" aria-label="Choose a Category">
+      <h2 class="screen-heading categories-heading">SELECT <span class="title__accent">CATEGORY</span></h2>
+      <p class="screen-hint categories-hint">// Pick a category, then think of one word from it.</p>
 
       <div id="category-list" class="category-grid" aria-live="polite"></div>
 
@@ -60,6 +60,17 @@
     <section id="screen-game" class="screen screen--game" aria-label="Game">
       <div class="game-main">
         <div class="orb-slot orb-slot--game" data-orb-slot="game" role="img" aria-label="Orb and attempts remaining"></div>
+
+        <!-- Presentational audio/voice waveform slot (idle by default; ready for future TTS/audio) -->
+        <div id="voice-waveform" class="voice-waveform" data-speaking="false" aria-hidden="true">
+          <span class="voice-waveform__bar"></span>
+          <span class="voice-waveform__bar"></span>
+          <span class="voice-waveform__bar"></span>
+          <span class="voice-waveform__bar"></span>
+          <span class="voice-waveform__bar"></span>
+          <span class="voice-waveform__bar"></span>
+          <span class="voice-waveform__bar"></span>
+        </div>
 
         <div id="question-area" class="question-area">
           <p id="question-lead" class="question-lead" aria-live="polite"></p>
@@ -124,17 +135,22 @@
     </section>
 
     <!-- SCREEN 5: DICTIONARY -->
-    <section id="screen-dictionary" class="screen screen--panel" aria-label="Dictionary">
+    <section id="screen-dictionary" class="screen screen--panel screen--dictionary" aria-label="Dictionary">
       <div class="panel dict-panel">
         <div class="dict-header">
-          <h2 class="screen-heading">Dictionary</h2>
+          <h2 class="screen-heading dict-heading">WORD <span class="title__accent">DICTIONARY</span></h2>
           <span id="dict-count" class="dict-count" aria-live="polite"></span>
         </div>
 
         <div class="dict-toolbar">
           <div id="dict-tabs" class="dict-tabs" role="tablist" aria-label="Categories"></div>
-          <input id="dict-search" class="dict-search" type="search" placeholder="Filter words..."
-                 autocomplete="off" spellcheck="false" aria-label="Filter words">
+          <div class="dict-search-wrap">
+            <span class="dict-search__prefix" aria-hidden="true">/</span>
+            <input id="dict-search" class="dict-search" type="text" placeholder="Filter words..."
+                   autocomplete="off" spellcheck="false" aria-label="Filter words">
+            <button id="dict-search-clear" class="dict-search__clear" type="button"
+                    aria-label="Clear filter" hidden>&times;</button>
+          </div>
         </div>
 
         <div id="dict-list" class="dict-list" role="region" aria-label="Word list" tabindex="0"></div>
@@ -148,40 +164,94 @@
     </section>
 
     <!-- SCREEN 6: RULES -->
-    <section id="screen-rules" class="screen screen--panel" aria-label="Rules">
+    <section id="screen-rules" class="screen screen--panel screen--rules" aria-label="Rules">
       <div class="panel rules-panel">
-        <h2 class="screen-heading">Rules</h2>
+        <h2 class="screen-heading rules-heading">GAME <span class="title__accent">RULES</span></h2>
 
         <div class="rules-section">
-          <h3 class="rules-label">How it works</h3>
-          <ol class="rules-list">
-            <li>Pick a category and think of one word from it. Never type it.</li>
-            <li>I ask yes/no questions about its spelling: length, vowels, letters, and starting letters.</li>
-            <li>When I narrow it down, I make a guess. Answer yes if I got it right.</li>
-            <li>Every question or guess costs 1 attempt. I have 9.</li>
-            <li>If I name your word within 9 attempts, I win. Otherwise, you win.</li>
+          <h3 class="rules-label">// HOW IT WORKS</h3>
+          <ol class="rules-list rules-list--steps">
+            <li class="rules-item">
+              <span class="rules-step__num" aria-hidden="true">01</span>
+              <span class="rules-item__text">Pick a category, then secretly think of one word from it. Not sure which words count? Check the Dictionary. Never type your word.</span>
+            </li>
+            <li class="rules-item">
+              <span class="rules-step__num" aria-hidden="true">02</span>
+              <span class="rules-item__text">I ask yes/no questions about its spelling: how long it is, which vowels and letters it has, and what letter it starts with.</span>
+            </li>
+            <li class="rules-item">
+              <span class="rules-step__num" aria-hidden="true">03</span>
+              <span class="rules-item__text">When I think I know it, I make a guess ("Is it Kenya?"). Answer yes if I'm right.</span>
+            </li>
+            <li class="rules-item">
+              <span class="rules-step__num" aria-hidden="true">04</span>
+              <span class="rules-item__text">Every question or guess costs 1 attempt, and I have 9.</span>
+            </li>
+            <li class="rules-item">
+              <span class="rules-step__num" aria-hidden="true">05</span>
+              <span class="rules-item__text">If I name your word within 9 attempts, I win. If I run out, you win.</span>
+            </li>
           </ol>
         </div>
 
         <div class="rules-section">
-          <h3 class="rules-label">Notes</h3>
+          <h3 class="rules-label">// GOOD TO KNOW</h3>
           <ul class="rules-list rules-list--plain">
-            <li>Vowels are A, E, I, O, and U. Y is not a vowel.</li>
-            <li>Not sure which words count? Check the Dictionary.</li>
+            <li class="rules-item">
+              <span class="rules-bullet" aria-hidden="true">&gt;</span>
+              <span class="rules-item__text">Answer honestly. If your answers contradict each other and no word fits, I'll tell you and let you undo.</span>
+            </li>
+            <li class="rules-item">
+              <span class="rules-bullet" aria-hidden="true">&gt;</span>
+              <span class="rules-item__text">Vowels are A, E, I, O and U. Y is not a vowel.</span>
+            </li>
+            <li class="rules-item">
+              <span class="rules-bullet" aria-hidden="true">&gt;</span>
+              <span class="rules-item__text">"Double letters" means the same letter twice in a row, like the PP in apple. "Repeating letter" means any letter that appears more than once.</span>
+            </li>
+            <li class="rules-item">
+              <span class="rules-bullet" aria-hidden="true">&gt;</span>
+              <span class="rules-item__text">Tapped the wrong answer? Undo takes you back to my previous question so you can answer it again. It isn't available on the first turn.</span>
+            </li>
+            <li class="rules-item">
+              <span class="rules-bullet" aria-hidden="true">&gt;</span>
+              <span class="rules-item__text">I ask about spelling, so every word is a single word: letters only, with no spaces, hyphens or numbers. Multi-word names like "South Korea" or "Dragon Fruit" aren't in the game. Pick from the Dictionary and you're safe.</span>
+            </li>
           </ul>
         </div>
 
         <div class="rules-section">
-          <h3 class="rules-label">Keys</h3>
-          <p class="rules-keys">
-            <span>[Y] yes</span>
-            <span>[N] no</span>
-            <span>[U] undo</span>
-            <span>[Esc] back / menu</span>
-            <span>[I] status</span>
-            <span>[M] mute</span>
-            <span>[F11] fullscreen</span>
-          </p>
+          <h3 class="rules-label">// KEYS</h3>
+          <div class="rules-keys" role="list">
+            <div class="rules-key-chip" role="listitem">
+              <kbd class="rules-keycap">Y</kbd>
+              <span class="rules-key-label">yes</span>
+            </div>
+            <div class="rules-key-chip" role="listitem">
+              <kbd class="rules-keycap">N</kbd>
+              <span class="rules-key-label">no</span>
+            </div>
+            <div class="rules-key-chip" role="listitem">
+              <kbd class="rules-keycap">U</kbd>
+              <span class="rules-key-label">undo</span>
+            </div>
+            <div class="rules-key-chip" role="listitem">
+              <kbd class="rules-keycap">Esc</kbd>
+              <span class="rules-key-label">back / menu</span>
+            </div>
+            <div class="rules-key-chip" role="listitem">
+              <kbd class="rules-keycap">I</kbd>
+              <span class="rules-key-label">status</span>
+            </div>
+            <div class="rules-key-chip" role="listitem">
+              <kbd class="rules-keycap">M</kbd>
+              <span class="rules-key-label">mute</span>
+            </div>
+            <div class="rules-key-chip" role="listitem">
+              <kbd class="rules-keycap">F11</kbd>
+              <span class="rules-key-label">fullscreen</span>
+            </div>
+          </div>
         </div>
 
         <div class="panel-footer">

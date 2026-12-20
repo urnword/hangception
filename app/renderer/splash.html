@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; img-src 'self' data:;">
+  <title>Hackception</title>
+  <link rel="stylesheet" href="splash.css">
+</head>
+<body>
+  <div class="splash" role="status" aria-live="polite" aria-label="Loading Hackception">
+    <div class="splash__scanlines" aria-hidden="true"></div>
+    <div class="splash__frame">
+      <div class="splash__corner splash__corner--tl" aria-hidden="true"></div>
+      <div class="splash__corner splash__corner--tr" aria-hidden="true"></div>
+      <div class="splash__corner splash__corner--bl" aria-hidden="true"></div>
+      <div class="splash__corner splash__corner--br" aria-hidden="true"></div>
+
+      <div class="splash__orb" aria-hidden="true">
+        <span class="splash__ring splash__ring--outer"></span>
+        <span class="splash__ring splash__ring--inner"></span>
+        <span class="splash__core"></span>
+      </div>
+
+      <h1 class="splash__title">HACK<span class="splash__accent">CEPTION</span></h1>
+
+      <div class="splash__progress-wrap">
+        <div class="splash__bar" aria-hidden="true">
+          <div id="splash-fill" class="splash__bar-fill"></div>
+        </div>
+        <div class="splash__meta">
+          <span id="splash-status" class="splash__status">INITIALIZING CORE...</span>
+          <span id="splash-pct" class="splash__pct">0%</span>
+        </div>
+      </div>
+
+      <p class="splash__foot">// v0.1.0 &middot; LOCAL ENGINE</p>
+    </div>
+  </div>
+
+  <script src="splash.js"></script>
+</body>
+</html>

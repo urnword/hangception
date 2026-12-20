@@ -68,6 +68,7 @@
   const dictCountEl = document.getElementById('dict-count');
   const dictTabsEl = document.getElementById('dict-tabs');
   const dictSearchEl = document.getElementById('dict-search');
+  const dictSearchClearEl = document.getElementById('dict-search-clear');
   const dictListEl = document.getElementById('dict-list');
   const btnDictionaryBack = document.getElementById('btn-dictionary-back');
   const btnRulesBack = document.getElementById('btn-rules-back');
@@ -119,6 +120,10 @@
   const menuButtons = [btnPlay, btnRules, btnDictionary, btnExit];
   let menuSelectedIndex = 0;
   let menuKeydownAttached = false;
+
+  let categoryCards = [];
+  let categorySelectedIndex = 0;
+  let categoryKeydownAttached = false;
 
   let currentCategory = null;
   let waitingForEngine = false;
@@ -466,6 +471,82 @@
     menuKeydownAttached = false;
   }
 
+  function updateCategorySelection(index) {
+    const len = categoryCards.length;
+    if (len === 0) {
+      categorySelectedIndex = 0;
+      return;
+    }
+    categorySelectedIndex = ((index % len) + len) % len;
+    for (let i = 0; i < len; i++) {
+      categoryCards[i].classList.toggle('is-selected', i === categorySelectedIndex);
+    }
+  }
+
+  function handleCategoryKeydown(event) {
+    if (currentScreen !== 'categories') return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isEditableElement(document.activeElement)) return;
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      backToMenu();
+      return;
+    }
+
+    if (categoryCards.length === 0) return;
+
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      if (categoryCards.includes(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      categoryListEl.classList.add('is-kb-nav');
+      updateCategorySelection(categorySelectedIndex + 1);
+      return;
+    }
+
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      if (categoryCards.includes(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      categoryListEl.classList.add('is-kb-nav');
+      updateCategorySelection(categorySelectedIndex - 1);
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const targetCard = categoryCards[categorySelectedIndex];
+      if (targetCard && !targetCard.disabled) {
+        targetCard.click();
+      }
+      return;
+    }
+
+    if (/^[1-9]$/.test(event.key)) {
+      const idx = Number(event.key) - 1;
+      if (idx < categoryCards.length) {
+        event.preventDefault();
+        updateCategorySelection(idx);
+        categoryCards[idx].click();
+      }
+    }
+  }
+
+  function attachCategoryKeydown() {
+    if (categoryKeydownAttached) return;
+    document.addEventListener('keydown', handleCategoryKeydown);
+    categoryKeydownAttached = true;
+  }
+
+  function detachCategoryKeydown() {
+    if (!categoryKeydownAttached) return;
+    document.removeEventListener('keydown', handleCategoryKeydown);
+    categoryKeydownAttached = false;
+  }
+
   function showScreen(name) {
     if (!SCREENS[name]) return;
 
@@ -481,6 +562,15 @@
     } else {
       detachMenuKeydown();
       if (menuNavEl) menuNavEl.classList.remove('is-kb-nav');
+    }
+
+    if (name === 'categories') {
+      categoryListEl.classList.remove('is-kb-nav');
+      updateCategorySelection(categorySelectedIndex);
+      attachCategoryKeydown();
+    } else {
+      detachCategoryKeydown();
+      categoryListEl.classList.remove('is-kb-nav');
     }
 
     if (screenFadeTimer !== null) {
@@ -800,6 +890,8 @@
   // ---- Categories & Dictionary (display-only) ----
   function renderCategories(items) {
     categoryListEl.innerHTML = '';
+    categoryListEl.classList.remove('is-kb-nav');
+    categoryCards = [];
     if (!Array.isArray(items) || items.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'panel-body';
@@ -808,10 +900,22 @@
       return;
     }
 
-    for (const item of items) {
+    items.forEach((item, idx) => {
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'category-card';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'category-card__top';
+
+      const keySpan = document.createElement('span');
+      keySpan.className = 'category-card__key';
+      keySpan.textContent = String(idx + 1);
+
+      topRow.appendChild(keySpan);
+
+      const body = document.createElement('div');
+      body.className = 'category-card__body';
 
       const nameSpan = document.createElement('span');
       nameSpan.className = 'category-card__name';
@@ -821,18 +925,38 @@
       countSpan.className = 'category-card__count';
       countSpan.textContent = `${item.wordCount} words`;
 
-      card.appendChild(nameSpan);
-      card.appendChild(countSpan);
+      body.appendChild(nameSpan);
+      body.appendChild(countSpan);
+
+      card.appendChild(topRow);
+      card.appendChild(body);
+
+      const syncHover = () => {
+        categoryListEl.classList.remove('is-kb-nav');
+        if (categorySelectedIndex !== idx) {
+          updateCategorySelection(idx);
+        }
+      };
+      card.addEventListener('mouseenter', syncHover);
+      card.addEventListener('mousemove', syncHover);
+      card.addEventListener('focus', () => {
+        updateCategorySelection(idx);
+      });
 
       card.addEventListener('click', () => {
         if (waitingForEngine) return;
+        updateCategorySelection(idx);
         currentCategory = item.name;
         prepareFreshGameView();
         sendCommand({ cmd: 'start', category: item.name }, { withThinking: true });
       });
 
+      categoryCards.push(card);
       categoryListEl.appendChild(card);
-    }
+    });
+
+    categorySelectedIndex = 0;
+    updateCategorySelection(0);
   }
 
   function renderDictionaryTabs(categories) {
@@ -858,27 +982,36 @@
 
   function renderDictionaryWords() {
     dictListEl.innerHTML = '';
+    const rawQuery = dictSearchEl.value;
+    if (dictSearchClearEl) {
+      dictSearchClearEl.hidden = rawQuery.length === 0;
+    }
+
     if (!dictActiveCategory || !dictWordsCache.has(dictActiveCategory)) {
       dictCountEl.textContent = '';
       const loading = document.createElement('span');
       loading.className = 'dict-empty';
-      loading.textContent = 'Loading words...';
+      loading.textContent = '// LOADING WORDS...';
       dictListEl.appendChild(loading);
       return;
     }
 
     const words = dictWordsCache.get(dictActiveCategory) || [];
-    const query = dictSearchEl.value.trim().toLowerCase();
+    const query = rawQuery.trim().toLowerCase();
     const filtered = query ? words.filter((w) => w.toLowerCase().includes(query)) : words;
 
-    dictCountEl.textContent = query
-      ? `${filtered.length} / ${words.length} matching`
-      : `${words.length} words`;
+    dictCountEl.innerHTML = '';
+    dictCountEl.append('// ');
+    const countNum = document.createElement('span');
+    countNum.className = 'dict-count__num';
+    countNum.textContent = String(filtered.length);
+    dictCountEl.appendChild(countNum);
+    dictCountEl.append(query ? ` / ${words.length} MATCHING` : ' ENTRIES');
 
     if (filtered.length === 0) {
       const empty = document.createElement('span');
       empty.className = 'dict-empty';
-      empty.textContent = 'No matching words.';
+      empty.textContent = '// NO MATCHING WORDS FOUND';
       dictListEl.appendChild(empty);
       return;
     }
@@ -1299,10 +1432,20 @@
     });
   });
 
-  window.addEventListener('beforeunload', detachMenuKeydown);
+  window.addEventListener('beforeunload', () => {
+    detachMenuKeydown();
+    detachCategoryKeydown();
+  });
 
   // Dictionary filter input
   dictSearchEl.addEventListener('input', renderDictionaryWords);
+  if (dictSearchClearEl) {
+    dictSearchClearEl.addEventListener('click', () => {
+      dictSearchEl.value = '';
+      renderDictionaryWords();
+      dictSearchEl.focus();
+    });
+  }
 
   // Navigation buttons
   btnCategoriesBack.addEventListener('click', () => {
@@ -1717,7 +1860,7 @@
       }
     } else if (
       event.key === 'Escape' &&
-      (currentScreen === 'categories' || currentScreen === 'dictionary' || currentScreen === 'rules')
+      (currentScreen === 'dictionary' || currentScreen === 'rules')
     ) {
       event.preventDefault();
       backToMenu();
@@ -1726,6 +1869,46 @@
 
   // Initial mount on Menu screen
   showScreen('menu');
+
+  // Optional presentational hook for the idle voice/audio waveform bar beneath the orb
+  const voiceWaveformEl = document.getElementById('voice-waveform');
+  window.setVoiceWaveform = function setVoiceWaveform(opts) {
+    if (!voiceWaveformEl) return;
+    const isSpeaking = Boolean(opts && opts.isSpeaking);
+    const rawLevel = opts && Number.isFinite(opts.audioLevel) ? opts.audioLevel : 0;
+    const level = Math.max(0, Math.min(1, rawLevel));
+    voiceWaveformEl.setAttribute('data-speaking', isSpeaking ? 'true' : 'false');
+    voiceWaveformEl.classList.toggle('is-speaking', isSpeaking);
+    voiceWaveformEl.style.setProperty('--audio-level', level.toFixed(2));
+  };
+
+  // Notify main process once fonts and initial menu frame are painted
+  if (typeof window.orb.markReady === 'function') {
+    let readySent = false;
+    const sendReadyOnce = () => {
+      if (readySent) return;
+      readySent = true;
+      window.orb.markReady();
+    };
+    const fontsReady =
+      document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function'
+        ? document.fonts.ready
+        : Promise.resolve();
+    const readyFallback = setTimeout(sendReadyOnce, 1500);
+    fontsReady
+      .then(() => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            clearTimeout(readyFallback);
+            sendReadyOnce();
+          });
+        });
+      })
+      .catch(() => {
+        clearTimeout(readyFallback);
+        sendReadyOnce();
+      });
+  }
 
   // Check whether packaged (F2 dev panel is only enabled when not packaged)
   if (typeof window.orb.isPackaged === 'function') {

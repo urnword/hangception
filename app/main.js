@@ -6,10 +6,17 @@ const { spawn } = require('child_process');
 const { app, BrowserWindow, Menu, ipcMain, screen } = require('electron');
 
 const APP_NAME = 'Hackception';
+const APP_BG_COLOR = '#070b12';
 const MIN_WINDOW_WIDTH = 960;
 const MIN_WINDOW_HEIGHT = 560;
 const DEFAULT_WINDOW_WIDTH = 1080;
 const DEFAULT_WINDOW_HEIGHT = 720;
+
+const SPLASH_WIDTH = 520;
+const SPLASH_HEIGHT = 330;
+const MIN_SPLASH_MS = 1400;
+const SPLASH_FADE_MS = 260;
+const SPLASH_FALLBACK_MS = 8500;
 
 const IS_WIN = process.platform === 'win32';
 const ENGINE_EXE = IS_WIN ? 'game.exe' : 'game';
@@ -45,6 +52,19 @@ if (!gotSingleInstanceLock) {
 }
 
 let mainWindow = null;
+let splashWindow = null;
+let splashStartTime = 0;
+let splashRevealTimer = null;
+let splashFadeTimer = null;
+let splashFallbackTimer = null;
+let splashShowFallbackTimer = null;
+let isClosingSplashProgrammatically = false;
+let mainReadyToShow = false;
+let rendererAppReady = false;
+let hasTransitioned = false;
+let mainRevealed = false;
+let pendingWindowMaximize = false;
+let pendingWindowFullScreen = false;
 let engineProc = null;
 let isQuitting = false;
 let engineState = { status: 'stopped', error: null };
@@ -354,7 +374,159 @@ function startEngine() {
   sendToRenderer('engine:ready', { binaryPath, dataDir });
 }
 
-function createWindow() {
+function clearSplashTimers() {
+  if (splashRevealTimer !== null) {
+    clearTimeout(splashRevealTimer);
+    splashRevealTimer = null;
+  }
+  if (splashFadeTimer !== null) {
+    clearTimeout(splashFadeTimer);
+    splashFadeTimer = null;
+  }
+  if (splashFallbackTimer !== null) {
+    clearTimeout(splashFallbackTimer);
+    splashFallbackTimer = null;
+  }
+  if (splashShowFallbackTimer !== null) {
+    clearTimeout(splashShowFallbackTimer);
+    splashShowFallbackTimer = null;
+  }
+}
+
+function closeSplashWindow() {
+  if (!splashWindow || splashWindow.isDestroyed()) {
+    splashWindow = null;
+    return;
+  }
+  isClosingSplashProgrammatically = true;
+  splashWindow.destroy();
+  splashWindow = null;
+  isClosingSplashProgrammatically = false;
+}
+
+function revealMainWindow() {
+  if (mainRevealed) return;
+  mainRevealed = true;
+  clearSplashTimers();
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (pendingWindowFullScreen) {
+      mainWindow.setFullScreen(true);
+    } else if (pendingWindowMaximize) {
+      mainWindow.maximize();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+  }
+
+  closeSplashWindow();
+}
+
+function beginSplashTransition() {
+  if (hasTransitioned || mainRevealed) return;
+  hasTransitioned = true;
+  clearSplashTimers();
+
+  if (splashWindow && !splashWindow.isDestroyed() && splashWindow.isVisible()) {
+    splashWindow.webContents
+      .executeJavaScript("window.dispatchEvent(new Event('splash:exit'))", true)
+      .catch(() => {});
+    splashFadeTimer = setTimeout(() => {
+      splashFadeTimer = null;
+      revealMainWindow();
+    }, SPLASH_FADE_MS);
+    return;
+  }
+
+  revealMainWindow();
+}
+
+function maybeScheduleReveal() {
+  if (hasTransitioned || mainRevealed || splashRevealTimer !== null) return;
+  if (!mainReadyToShow || !rendererAppReady) return;
+  if (splashWindow && !splashWindow.isDestroyed() && splashStartTime === 0) return;
+
+  const elapsed = splashStartTime > 0 ? Date.now() - splashStartTime : 0;
+  const remaining = Math.max(0, MIN_SPLASH_MS - elapsed);
+
+  splashRevealTimer = setTimeout(() => {
+    splashRevealTimer = null;
+    beginSplashTransition();
+  }, remaining);
+}
+
+function createSplashWindow() {
+  clearSplashTimers();
+  splashStartTime = 0;
+  mainReadyToShow = false;
+  rendererAppReady = false;
+  hasTransitioned = false;
+  mainRevealed = false;
+  isClosingSplashProgrammatically = false;
+
+  const iconPath = path.join(__dirname, 'assets', 'icons', IS_WIN ? 'icon.ico' : 'icon.png');
+  const splashOpts = {
+    width: SPLASH_WIDTH,
+    height: SPLASH_HEIGHT,
+    frame: false,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    center: true,
+    show: false,
+    backgroundColor: APP_BG_COLOR,
+    title: APP_NAME,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      devTools: false,
+    },
+  };
+
+  if (fs.existsSync(iconPath)) {
+    splashOpts.icon = iconPath;
+  }
+
+  splashWindow = new BrowserWindow(splashOpts);
+
+  const showSplashOnce = () => {
+    if (!splashWindow || splashWindow.isDestroyed() || mainRevealed) return;
+    if (splashShowFallbackTimer !== null) {
+      clearTimeout(splashShowFallbackTimer);
+      splashShowFallbackTimer = null;
+    }
+    if (!splashWindow.isVisible()) {
+      splashWindow.show();
+      splashStartTime = Date.now();
+      maybeScheduleReveal();
+    }
+  };
+
+  splashWindow.once('ready-to-show', showSplashOnce);
+  splashShowFallbackTimer = setTimeout(showSplashOnce, 1000);
+
+  splashWindow.on('closed', () => {
+    splashWindow = null;
+    if (!isClosingSplashProgrammatically && !mainRevealed && !isQuitting) {
+      isQuitting = true;
+      clearSplashTimers();
+      stopEngine(true);
+      app.quit();
+    }
+  });
+
+  splashWindow.loadFile(path.join(__dirname, 'renderer', 'splash.html'));
+
+  // Safety fallback so main menu always appears even if a readiness signal is missed
+  splashFallbackTimer = setTimeout(() => {
+    splashFallbackTimer = null;
+    beginSplashTransition();
+  }, SPLASH_FALLBACK_MS);
+}
+
+function createWindow(opts) {
+  const useSplash = Boolean(opts && opts.useSplash);
   const saved = loadWindowState();
   lastNormalBounds = {
     width: saved.width,
@@ -362,6 +534,8 @@ function createWindow() {
     x: saved.x,
     y: saved.y,
   };
+  pendingWindowFullScreen = Boolean(saved.isFullScreen);
+  pendingWindowMaximize = !saved.isFullScreen && Boolean(saved.isMaximized);
 
   const iconPath = path.join(__dirname, 'assets', 'icons', IS_WIN ? 'icon.ico' : 'icon.png');
   const windowOpts = {
@@ -369,7 +543,8 @@ function createWindow() {
     height: saved.height,
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
-    backgroundColor: '#070b12',
+    show: false,
+    backgroundColor: APP_BG_COLOR,
     title: APP_NAME,
     autoHideMenuBar: true,
     webPreferences: {
@@ -392,11 +567,14 @@ function createWindow() {
 
   mainWindow = new BrowserWindow(windowOpts);
 
-  if (saved.isFullScreen) {
-    mainWindow.setFullScreen(true);
-  } else if (saved.isMaximized) {
-    mainWindow.maximize();
-  }
+  mainWindow.once('ready-to-show', () => {
+    if (!useSplash) {
+      revealMainWindow();
+      return;
+    }
+    mainReadyToShow = true;
+    maybeScheduleReveal();
+  });
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
@@ -526,8 +704,15 @@ ipcMain.on('engine:restart', () => {
   startEngine();
 });
 
+ipcMain.on('app:ready', () => {
+  rendererAppReady = true;
+  maybeScheduleReveal();
+});
+
 ipcMain.on('app:exit', () => {
   isQuitting = true;
+  clearSplashTimers();
+  closeSplashWindow();
   stopEngine(false);
   app.quit();
 });
@@ -541,10 +726,13 @@ if (typeof app.setAboutPanelOptions === 'function') {
 }
 
 app.on('second-instance', () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMinimized()) mainWindow.restore();
-  mainWindow.show();
-  mainWindow.focus();
+  const target = !mainRevealed && splashWindow && !splashWindow.isDestroyed()
+    ? splashWindow
+    : mainWindow;
+  if (!target || target.isDestroyed()) return;
+  if (target.isMinimized()) target.restore();
+  target.show();
+  target.focus();
 });
 
 app.whenReady().then(() => {
@@ -552,23 +740,29 @@ app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
   }
 
+  createSplashWindow();
   startEngine();
-  createWindow();
+  createWindow({ useSplash: true });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+      createSplashWindow();
+      createWindow({ useSplash: true });
     }
   });
 });
 
 app.on('before-quit', () => {
   isQuitting = true;
+  clearSplashTimers();
+  closeSplashWindow();
   stopEngine(false);
 });
 
 app.on('will-quit', () => {
   isQuitting = true;
+  clearSplashTimers();
+  closeSplashWindow();
   stopEngine(true);
 });
 
