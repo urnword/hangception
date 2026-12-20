@@ -5,24 +5,41 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; img-src 'self' data:;">
-  <title>Reader</title>
+  <title>Hangception</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main class="stage">
     <!-- SCREEN 1: MAIN MENU -->
-    <section id="screen-menu" class="screen active" aria-label="Main Menu">
-      <div class="orb-slot orb-slot--menu" data-orb-slot="menu"></div>
+    <section id="screen-menu" class="screen screen--menu active is-visible" aria-label="Main Menu">
+      <div class="menu-main">
+        <div class="orb-slot orb-slot--menu" data-orb-slot="menu"></div>
 
-      <h1 class="title">Reader</h1>
-      <p class="subtitle">Think of a secret word. I will try to read it.</p>
+        <h1 class="title">Hangception</h1>
 
-      <nav class="menu-buttons" aria-label="Main actions">
-        <button id="btn-play" class="btn btn--accent" type="button">Play</button>
-        <button id="btn-dictionary" class="btn" type="button">Dictionary</button>
-        <button id="btn-rules" class="btn" type="button">Rules</button>
-        <button id="btn-exit" class="btn btn--subtle" type="button">Exit</button>
-      </nav>
+        <nav class="menu-buttons" aria-label="Main actions">
+          <button id="btn-play" class="btn btn--accent" type="button">
+            <span class="key-hint">P</span> Play
+          </button>
+          <button id="btn-rules" class="btn" type="button">
+            <span class="key-hint">R</span> Rules
+          </button>
+          <button id="btn-dictionary" class="btn" type="button">
+            <span class="key-hint">D</span> Dictionary
+          </button>
+          <button id="btn-exit" class="btn btn--subtle" type="button">
+            <span class="key-hint">Q</span> Exit
+          </button>
+        </nav>
+      </div>
+
+      <footer class="status-line status-line--menu">
+        <span class="status-line__readout status-line__about">Hangception</span>
+        <div class="status-line__audio">
+          <input id="menu-volume-slider" class="status-volume" type="range" min="0" max="1" step="0.05" value="0.70" aria-label="Volume" title="Volume">
+          <button id="btn-menu-mute" class="status-btn" type="button" aria-pressed="false">[M] mute</button>
+        </div>
+      </footer>
     </section>
 
     <!-- SCREEN 2: CATEGORY PICK -->
@@ -45,7 +62,8 @@
         <div class="orb-slot orb-slot--game" data-orb-slot="game" role="img" aria-label="Orb and attempts remaining"></div>
 
         <div id="question-area" class="question-area">
-          <p id="question-text" class="question-text" aria-live="polite"></p>
+          <p id="question-lead" class="question-lead" aria-live="polite"></p>
+          <p id="question-text" class="question-text" aria-live="polite" aria-atomic="true"></p>
         </div>
 
         <!-- Word tile row + optional length readout (hidden cleanly if neither pattern nor hints usable) -->
@@ -80,7 +98,10 @@
 
       <footer id="status-line" class="status-line" aria-live="polite">
         <span id="status-readout" class="status-line__readout"></span>
-        <span class="status-line__hint">[I] hide status</span>
+        <div class="status-line__audio">
+          <input id="volume-slider" class="status-volume" type="range" min="0" max="1" step="0.05" value="0.70" aria-label="Volume" title="Volume">
+          <button id="btn-mute" class="status-btn" type="button" aria-pressed="false">[M] mute</button>
+        </div>
       </footer>
     </section>
 
@@ -103,31 +124,71 @@
     </section>
 
     <!-- SCREEN 5: DICTIONARY -->
-    <section id="screen-dictionary" class="screen" aria-label="Dictionary">
-      <div class="panel">
-        <h2 class="screen-heading">Dictionary</h2>
-        <p class="panel-body">
-          The word list browser will be added in a later phase. For now, choose Play from the main
-          menu to pick a category and start a game.
-        </p>
-        <button id="btn-dictionary-back" class="btn btn--subtle" type="button">
-          <span class="key-hint">Esc</span> Back
-        </button>
+    <section id="screen-dictionary" class="screen screen--panel" aria-label="Dictionary">
+      <div class="panel dict-panel">
+        <div class="dict-header">
+          <h2 class="screen-heading">Dictionary</h2>
+          <span id="dict-count" class="dict-count" aria-live="polite"></span>
+        </div>
+
+        <div class="dict-toolbar">
+          <div id="dict-tabs" class="dict-tabs" role="tablist" aria-label="Categories"></div>
+          <input id="dict-search" class="dict-search" type="search" placeholder="Filter words..."
+                 autocomplete="off" spellcheck="false" aria-label="Filter words">
+        </div>
+
+        <div id="dict-list" class="dict-list" role="region" aria-label="Word list" tabindex="0"></div>
+
+        <div class="panel-footer">
+          <button id="btn-dictionary-back" class="btn btn--subtle" type="button">
+            <span class="key-hint">Esc</span> Back
+          </button>
+        </div>
       </div>
     </section>
 
     <!-- SCREEN 6: RULES -->
-    <section id="screen-rules" class="screen" aria-label="Rules">
-      <div class="panel">
+    <section id="screen-rules" class="screen screen--panel" aria-label="Rules">
+      <div class="panel rules-panel">
         <h2 class="screen-heading">Rules</h2>
-        <p class="panel-body">
-          Full rules will be added in a later phase. In short: think of a word from the chosen
-          category, answer the yes/no questions honestly, and see if it can be guessed before the
-          attempts run out.
-        </p>
-        <button id="btn-rules-back" class="btn btn--subtle" type="button">
-          <span class="key-hint">Esc</span> Back
-        </button>
+
+        <div class="rules-section">
+          <h3 class="rules-label">How it works</h3>
+          <ol class="rules-list">
+            <li>Pick a category and think of one word from it. Never type it.</li>
+            <li>I ask yes/no questions about its spelling: length, vowels, letters, and starting letters.</li>
+            <li>When I narrow it down, I make a guess. Answer yes if I got it right.</li>
+            <li>Every question or guess costs 1 attempt. I have 9.</li>
+            <li>If I name your word within 9 attempts, I win. Otherwise, you win.</li>
+          </ol>
+        </div>
+
+        <div class="rules-section">
+          <h3 class="rules-label">Notes</h3>
+          <ul class="rules-list rules-list--plain">
+            <li>Vowels are A, E, I, O, and U. Y is not a vowel.</li>
+            <li>Not sure which words count? Check the Dictionary.</li>
+          </ul>
+        </div>
+
+        <div class="rules-section">
+          <h3 class="rules-label">Keys</h3>
+          <p class="rules-keys">
+            <span>[Y] yes</span>
+            <span>[N] no</span>
+            <span>[U] undo</span>
+            <span>[Esc] back / menu</span>
+            <span>[I] status</span>
+            <span>[M] mute</span>
+            <span>[F11] fullscreen</span>
+          </p>
+        </div>
+
+        <div class="panel-footer">
+          <button id="btn-rules-back" class="btn btn--subtle" type="button">
+            <span class="key-hint">Esc</span> Back
+          </button>
+        </div>
       </div>
     </section>
 
@@ -185,11 +246,18 @@
     </div>
 
     <div class="debug-panel__section">
+      <span class="debug-panel__label">Sound test</span>
+      <div id="debug-sounds" class="debug-panel__grid"></div>
+    </div>
+
+    <div class="debug-panel__section">
       <span class="debug-panel__label">Sample turns (tiles &amp; A-Z)</span>
       <div id="debug-turns" class="debug-panel__grid"></div>
     </div>
   </aside>
 
+  <script src="voice.js"></script>
+  <script src="audio.js"></script>
   <script src="orb.js"></script>
   <script src="app.js"></script>
 </body>

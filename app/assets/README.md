@@ -1,0 +1,33 @@
+# Assets & Sound Overrides
+
+All UI assets are bundled locally (offline only, no network calls).
+
+## Fonts (`assets/fonts/`)
+
+- `Inter-Variable.ttf` (`OFL-Inter.txt`) — question text, headings, and buttons
+- `JetBrainsMono-Variable.ttf` (`OFL-JetBrainsMono.txt`) — readouts, tiles, letter strip, status line
+
+## Audio Overrides (`assets/sfx/` and `assets/music/`)
+
+By default, `renderer/audio.js` synthesizes minimal offline Web Audio tones (soft sine and
+triangle oscillators). To override any sound with a recorded audio file, drop a file with the
+matching name into the folders below. Missing files automatically fall back to synthesis.
+
+### Sound effects (`assets/sfx/`)
+
+Supported extensions (checked in priority order): `.ogg`, `.mp3`, `.wav`.
+
+| File name | When it plays |
+|---|---|
+| `tick.(ogg\|mp3\|wav)` | Quiet tick when an answer (`yes`, `no`, or `undo`) is sent |
+| `guess.(ogg\|mp3\|wav)` | Gentle rising tone during the orb's guessing contraction |
+| `win.(ogg\|mp3\|wav)` | Soft resolve when the secret word is guessed |
+| `lose.(ogg\|mp3\|wav)` | Soft falling tone when attempts run out |
+
+### Ambient (`assets/music/`)
+
+Supported extensions (checked in priority order): `.ogg`, `.mp3`.
+
+| File name | When it plays |
+|---|---|
+| `ambient.(ogg\|mp3)` | Soft looping background tone (starts after first interaction; pauses when muted, hidden, or unfocused) |

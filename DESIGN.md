@@ -69,6 +69,7 @@ the bundled data folder.
 
 ```json
 {"cmd":"list_categories"}
+{"cmd":"list_words","category":"fruits"}
 {"cmd":"start","category":"fruits"}
 {"cmd":"answer","value":true}
 {"cmd":"undo"}
@@ -79,6 +80,7 @@ the bundled data folder.
 
 ```json
 {"type":"categories","items":[{"name":"fruits","wordCount":20}]}
+{"type":"words","category":"Fruits","items":["apple","apricot","banana"]}
 {"type":"turn","kind":"question","text":"Does your word start with a vowel?",
  "attemptsLeft":8,"maxAttempts":9,"candidatesLeft":132,"pattern":"_ _ _ _ _ _",
  "hints":{"minLength":6,"maxLength":6,"fromStart":[null,null,null,null,null,null],

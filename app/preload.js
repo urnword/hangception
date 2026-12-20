@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld('orb', {
     return ipcRenderer.invoke('app:is-packaged');
   },
 
+  getAudioOverrides() {
+    return ipcRenderer.invoke('audio:overrides');
+  },
+
   restart() {
     ipcRenderer.send('engine:restart');
   },

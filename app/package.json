@@ -1,7 +1,7 @@
 {
-  "name": "madame-orbs-parlor",
+  "name": "hangception",
   "version": "0.1.0",
-  "description": "Madame Orb's Parlor — Electron desktop UI for the Reverse Hangman C++ engine",
+  "description": "Hangception — Reverse Hangman desktop app",
   "private": true,
   "main": "main.js",
   "scripts": {

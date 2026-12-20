@@ -89,23 +89,37 @@ bool loadCategory(int category) {
     return false;
 }
 
-// Count how many words loadCategory(category) would load, without modifying global word state.
-int countCategoryWords(int category) {
+// Copy the words loadCategory(category) would load into outNames[0..count-1] without
+// modifying global word state. Returns the number of words copied.
+int readCategoryWords(int category, string outNames[]) {
     if (category < 0 || category >= CATEGORY_COUNT) return 0;
     string file = categoryTable[category][1];
-    string names[MAX_WORDS];
     int tiers[MAX_WORDS];
     int count = 0;
     string warn = "";
     if (dataDir != "") {
-        if (loadWordFileInto(dataDir + file, names, tiers, count, warn)) return count;
-        return 20;   // built-in fallback list size
+        if (loadWordFileInto(dataDir + file, outNames, tiers, count, warn)) return count;
+    } else {
+        string places[3] = { programDir + "data/" + file, "data/" + file, "../data/" + file };
+        for (int i = 0; i < 3; i++) {
+            if (loadWordFileInto(places[i], outNames, tiers, count, warn)) return count;
+        }
     }
-    string places[3] = { programDir + "data/" + file, "data/" + file, "../data/" + file };
-    for (int i = 0; i < 3; i++) {
-        if (loadWordFileInto(places[i], names, tiers, count, warn)) return count;
-    }
-    return 20;   // built-in fallback list size
+
+    // Built-in fallback list (same 20 fruits as loadDefaultWords)
+    string defaults[20] = {
+        "apple", "banana", "orange", "strawberry", "grape", "mango", "watermelon", "pineapple",
+        "lemon", "cherry", "peach", "blueberry", "pear", "coconut", "kiwi", "plum",
+        "papaya", "lychee", "guava", "apricot"
+    };
+    for (int i = 0; i < 20; i++) outNames[i] = defaults[i];
+    return 20;
+}
+
+// Count how many words loadCategory(category) would load, without modifying global word state.
+int countCategoryWords(int category) {
+    string names[MAX_WORDS];
+    return readCategoryWords(category, names);
 }
 
 // ---------------------------------------------------------------- loading

@@ -18,6 +18,7 @@ void   setProgramPath(string argv0);       // remember the exe folder (to find d
 void   setDataDir(string path);            // override data/ directory ("" = default search)
 bool   loadCategory(int category);         // false = file not found, built-in list loaded
 int    countCategoryWords(int category);   // word count for a category without clobbering state
+int    readCategoryWords(int category, string outNames[]); // copy words without clobbering state
 string getLoadWarning();                   // problems from the last load ("" = none)
 
 // ---- loading ----

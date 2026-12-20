@@ -3,7 +3,13 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
+
+const APP_NAME = 'Hangception';
+const MIN_WINDOW_WIDTH = 960;
+const MIN_WINDOW_HEIGHT = 560;
+const DEFAULT_WINDOW_WIDTH = 1080;
+const DEFAULT_WINDOW_HEIGHT = 720;
 
 const IS_WIN = process.platform === 'win32';
 const ENGINE_EXE = IS_WIN ? 'game.exe' : 'game';
@@ -34,6 +40,105 @@ let mainWindow = null;
 let engineProc = null;
 let isQuitting = false;
 let engineState = { status: 'stopped', error: null };
+let saveBoundsTimer = null;
+let lastNormalBounds = null;
+
+function getWindowStatePath() {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function isBoundsVisibleOnAnyDisplay(bounds) {
+  const displays = screen.getAllDisplays();
+  if (!displays || displays.length === 0) return true;
+  const minOverlap = 80;
+  for (const d of displays) {
+    const wa = d.workArea;
+    const overlapX =
+      Math.min(bounds.x + bounds.width, wa.x + wa.width) - Math.max(bounds.x, wa.x);
+    const overlapY =
+      Math.min(bounds.y + bounds.height, wa.y + wa.height) - Math.max(bounds.y, wa.y);
+    if (overlapX >= minOverlap && overlapY >= minOverlap) return true;
+  }
+  return false;
+}
+
+function loadWindowState() {
+  const fallback = {
+    width: DEFAULT_WINDOW_WIDTH,
+    height: DEFAULT_WINDOW_HEIGHT,
+    x: undefined,
+    y: undefined,
+    isMaximized: false,
+    isFullScreen: false,
+  };
+
+  try {
+    const raw = fs.readFileSync(getWindowStatePath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return fallback;
+
+    const width = Number.isFinite(parsed.width)
+      ? Math.max(MIN_WINDOW_WIDTH, Math.round(parsed.width))
+      : fallback.width;
+    const height = Number.isFinite(parsed.height)
+      ? Math.max(MIN_WINDOW_HEIGHT, Math.round(parsed.height))
+      : fallback.height;
+
+    let x;
+    let y;
+    if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+      const candidate = { x: Math.round(parsed.x), y: Math.round(parsed.y), width, height };
+      if (isBoundsVisibleOnAnyDisplay(candidate)) {
+        x = candidate.x;
+        y = candidate.y;
+      }
+    }
+
+    return {
+      width,
+      height,
+      x,
+      y,
+      isMaximized: Boolean(parsed.isMaximized),
+      isFullScreen: Boolean(parsed.isFullScreen),
+    };
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function saveWindowStateNow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    const isFullScreen = mainWindow.isFullScreen();
+    const isMaximized = mainWindow.isMaximized();
+    if (!isFullScreen && !isMaximized) {
+      lastNormalBounds = mainWindow.getBounds();
+    }
+    const bounds = lastNormalBounds || mainWindow.getBounds();
+    const payload = {
+      width: Math.max(MIN_WINDOW_WIDTH, bounds.width),
+      height: Math.max(MIN_WINDOW_HEIGHT, bounds.height),
+      x: bounds.x,
+      y: bounds.y,
+      isMaximized,
+      isFullScreen,
+    };
+    const filePath = getWindowStatePath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(payload, null, 2), 'utf8');
+  } catch (_) {
+    // ignore persistence errors
+  }
+}
+
+function scheduleSaveWindowState() {
+  if (saveBoundsTimer !== null) clearTimeout(saveBoundsTimer);
+  saveBoundsTimer = setTimeout(() => {
+    saveBoundsTimer = null;
+    saveWindowStateNow();
+  }, 250);
+}
 
 function firstExistingFile(candidates) {
   for (const candidate of candidates) {
@@ -206,13 +311,21 @@ function startEngine() {
 }
 
 function createWindow() {
-  mainWindow = new BrowserWindow({
-    width: 960,
-    height: 740,
-    minWidth: 720,
-    minHeight: 600,
+  const saved = loadWindowState();
+  lastNormalBounds = {
+    width: saved.width,
+    height: saved.height,
+    x: saved.x,
+    y: saved.y,
+  };
+
+  const windowOpts = {
+    width: saved.width,
+    height: saved.height,
+    minWidth: MIN_WINDOW_WIDTH,
+    minHeight: MIN_WINDOW_HEIGHT,
     backgroundColor: '#070b12',
-    title: 'Reader',
+    title: APP_NAME,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -220,6 +333,50 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  };
+
+  if (typeof saved.x === 'number' && typeof saved.y === 'number') {
+    windowOpts.x = saved.x;
+    windowOpts.y = saved.y;
+  }
+
+  mainWindow = new BrowserWindow(windowOpts);
+
+  if (saved.isFullScreen) {
+    mainWindow.setFullScreen(true);
+  } else if (saved.isMaximized) {
+    mainWindow.maximize();
+  }
+
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown' && input.key === 'F11') {
+      event.preventDefault();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setFullScreen(!mainWindow.isFullScreen());
+      }
+    }
+  });
+
+  const trackBounds = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow.isMaximized() && !mainWindow.isFullScreen()) {
+      lastNormalBounds = mainWindow.getBounds();
+    }
+    scheduleSaveWindowState();
+  };
+
+  mainWindow.on('resize', trackBounds);
+  mainWindow.on('move', trackBounds);
+  mainWindow.on('maximize', scheduleSaveWindowState);
+  mainWindow.on('unmaximize', scheduleSaveWindowState);
+  mainWindow.on('enter-full-screen', scheduleSaveWindowState);
+  mainWindow.on('leave-full-screen', scheduleSaveWindowState);
+  mainWindow.on('close', () => {
+    if (saveBoundsTimer !== null) {
+      clearTimeout(saveBoundsTimer);
+      saveBoundsTimer = null;
+    }
+    saveWindowStateNow();
   });
 
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -230,8 +387,47 @@ function createWindow() {
 }
 
 // IPC handlers
+function discoverAudioOverrides() {
+  const sfxNames = ['tick', 'guess', 'win', 'lose'];
+  const sfxExts = ['.ogg', '.mp3', '.wav'];
+  const musicExts = ['.ogg', '.mp3'];
+  const sfxDir = path.join(__dirname, 'assets', 'sfx');
+  const musicDir = path.join(__dirname, 'assets', 'music');
+
+  const result = { sfx: {}, ambient: null };
+
+  for (const name of sfxNames) {
+    for (const ext of sfxExts) {
+      const candidate = path.join(sfxDir, `${name}${ext}`);
+      try {
+        if (fs.statSync(candidate).isFile()) {
+          result.sfx[name] = `../assets/sfx/${name}${ext}`;
+          break;
+        }
+      } catch (_) {
+        // file not present — fall back to synth
+      }
+    }
+  }
+
+  for (const ext of musicExts) {
+    const candidate = path.join(musicDir, `ambient${ext}`);
+    try {
+      if (fs.statSync(candidate).isFile()) {
+        result.ambient = `../assets/music/ambient${ext}`;
+        break;
+      }
+    } catch (_) {
+      // file not present — fall back to synth
+    }
+  }
+
+  return result;
+}
+
 ipcMain.handle('engine:status', () => engineState);
 ipcMain.handle('app:is-packaged', () => app.isPackaged);
+ipcMain.handle('audio:overrides', () => discoverAudioOverrides());
 
 ipcMain.on('engine:send', (_event, cmd) => {
   if (!cmd || typeof cmd !== 'object') return;
@@ -266,6 +462,15 @@ ipcMain.on('app:exit', () => {
   stopEngine();
   app.quit();
 });
+
+app.setName(APP_NAME);
+if (typeof app.setAboutPanelOptions === 'function') {
+  app.setAboutPanelOptions({
+    applicationName: APP_NAME,
+    applicationVersion: app.getVersion(),
+    copyright: `${APP_NAME} — Reverse Hangman`,
+  });
+}
 
 app.whenReady().then(() => {
   startEngine();

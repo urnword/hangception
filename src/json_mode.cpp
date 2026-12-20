@@ -7,6 +7,7 @@
 #include "wordbank.h"
 #include "controller.h"
 #include "nlohmann/json.hpp"
+#include <algorithm>
 #include <iostream>
 
 using nlohmann::json;
@@ -128,6 +129,23 @@ void sendCategories() {
     sendJson(msg);
 }
 
+void sendWords(int cat) {
+    string names[MAX_WORDS];
+    int count = readCategoryWords(cat, names);
+    std::sort(names, names + count);
+
+    json items = json::array();
+    for (int i = 0; i < count; i++) {
+        items.push_back(names[i]);
+    }
+
+    json msg;
+    msg["type"] = "words";
+    msg["category"] = getCategoryName(cat);
+    msg["items"] = items;
+    sendJson(msg);
+}
+
 } // namespace
 
 int runJsonMode() {
@@ -151,6 +169,18 @@ int runJsonMode() {
 
         if (cmd == "list_categories") {
             sendCategories();
+        } else if (cmd == "list_words") {
+            if (!req.contains("category") || !req["category"].is_string()) {
+                sendError("Missing or invalid 'category'");
+                continue;
+            }
+            string catName = req["category"].get<string>();
+            int cat = findCategory(catName);
+            if (cat < 0) {
+                sendError("Unknown category");
+                continue;
+            }
+            sendWords(cat);
         } else if (cmd == "start") {
             if (!req.contains("category") || !req["category"].is_string()) {
                 sendError("Missing or invalid 'category'");

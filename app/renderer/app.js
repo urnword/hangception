@@ -1,11 +1,12 @@
 'use strict';
 
-// Screen state machine, thin attempt ring, orb focus/strain mapping, tiles & A-Z strip,
-// status readout, and dev preview panel (DESIGN_V2 R1).
-// No game logic lives here — all questions, guesses, patterns, hints, and attempt counts come from the C++ engine.
+// Screen state machine, transitions, thin attempt ring, orb focus/strain mapping,
+// voice copy, sound integration, Dictionary browser, Rules, tiles & A-Z strip, and F2 dev panel.
+// No game logic lives here — all questions, guesses, patterns, hints, words, and attempt counts come from the C++ engine.
 (function () {
   const LOW_ATTEMPTS_THRESHOLD = 3;
   const THINKING_PAUSE_MS = 620;
+  const SCREEN_FADE_HALF_MS = 95;
   const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
   const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -22,9 +23,11 @@
 
   // Menu elements
   const btnPlay = document.getElementById('btn-play');
-  const btnDictionary = document.getElementById('btn-dictionary');
   const btnRules = document.getElementById('btn-rules');
+  const btnDictionary = document.getElementById('btn-dictionary');
   const btnExit = document.getElementById('btn-exit');
+  const menuVolumeSliderEl = document.getElementById('menu-volume-slider');
+  const btnMenuMute = document.getElementById('btn-menu-mute');
 
   // Category screen elements
   const categoryListEl = document.getElementById('category-list');
@@ -33,6 +36,7 @@
   // Game screen elements
   const gameOrbSlotEl = SCREENS.game.querySelector('[data-orb-slot]');
   const questionAreaEl = document.getElementById('question-area');
+  const questionLeadEl = document.getElementById('question-lead');
   const questionTextEl = document.getElementById('question-text');
   const tileAreaEl = document.getElementById('tile-area');
   const lengthBadgeEl = document.getElementById('length-badge');
@@ -47,6 +51,8 @@
   const btnMenu = document.getElementById('btn-menu');
   const statusLineEl = document.getElementById('status-line');
   const statusReadoutEl = document.getElementById('status-readout');
+  const volumeSliderEl = document.getElementById('volume-slider');
+  const btnMute = document.getElementById('btn-mute');
 
   // Result screen elements
   const resultHeadingEl = document.getElementById('result-heading');
@@ -58,7 +64,11 @@
   const btnPlayAgain = document.getElementById('btn-play-again');
   const btnResultMenu = document.getElementById('btn-result-menu');
 
-  // Dictionary & Rules screen buttons
+  // Dictionary & Rules elements
+  const dictCountEl = document.getElementById('dict-count');
+  const dictTabsEl = document.getElementById('dict-tabs');
+  const dictSearchEl = document.getElementById('dict-search');
+  const dictListEl = document.getElementById('dict-list');
   const btnDictionaryBack = document.getElementById('btn-dictionary-back');
   const btnRulesBack = document.getElementById('btn-rules-back');
 
@@ -74,6 +84,7 @@
   const debugCycleBtn = document.getElementById('debug-cycle');
   const debugResetBtn = document.getElementById('debug-reset');
   const debugCloseBtn = document.getElementById('debug-close');
+  const debugSoundsEl = document.getElementById('debug-sounds');
   const debugTurnsEl = document.getElementById('debug-turns');
   const debugSliders = {
     focus: {
@@ -95,19 +106,32 @@
   };
 
   const orb = window.Orb;
+  const voice = window.Voice;
+  const audio = window.AudioEngine;
   const ringGroup = orb.getAttemptRingGroup();
 
   let currentScreen = 'menu';
+  let displayedScreen = 'menu';
+  let hasInitializedScreen = false;
+  let screenFadeTimer = null;
+
   let currentCategory = null;
   let waitingForEngine = false;
   let statusLineVisible = true;
   let devPanelAllowed = false;
 
-  // Game focus / attempt ring tracking
+  // Categories & Dictionary display cache
+  let cachedCategories = null;
+  let pendingCategoryTarget = 'categories'; // 'categories' | 'dictionary'
+  let dictActiveCategory = null;
+  const dictWordsCache = new Map(); // categoryName -> string[]
+
+  // Game focus / attempt ring / voice UI tracking
   let gameStartCandidates = null;
   let ringSegmentCount = 0;
   let ringSegments = [];
   let activeTurnKind = 'question';
+  let wrongGuessPending = false;
 
   // Tile flip tracking (slotKey -> { known: boolean, letter: string })
   let prevTileStates = new Map();
@@ -131,6 +155,12 @@
 
   function prefersReducedMotion() {
     return Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+  }
+
+  function isEditableElement(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' && el.type !== 'range' && el.type !== 'button';
   }
 
   // ---- Focus & strain derivation (DESIGN_V2 section 5) ----
@@ -289,7 +319,7 @@
     }
     orb.setSpeak(0);
     if (typewriterFullText !== '') {
-      questionTextEl.classList.remove('question-text--thinking');
+      questionAreaEl.classList.remove('is-quiet');
       questionTextEl.textContent = typewriterFullText;
     }
     if (currentScreen === 'game' && activeTurnKind !== 'guess' && orb.getState() === 'asking') {
@@ -327,17 +357,13 @@
     tileHistoryReady = false;
   }
 
-  // ---- Screen switching (pauses orb when off-screen) ----
-  function showScreen(name) {
-    if (currentScreen === 'result' && name !== 'result') {
-      clearResultTimers();
-      resultSkipHintEl.hidden = true;
-      resultActionsEl.hidden = false;
-    }
-
-    currentScreen = name;
+  // ---- Screen switching with ~200 ms fade (instant cut for reduced-motion) ----
+  function commitScreenSwap(name) {
+    displayedScreen = name;
     for (const [key, el] of Object.entries(SCREENS)) {
-      el.classList.toggle('active', key === name);
+      const active = key === name;
+      el.classList.toggle('active', active);
+      if (!active) el.classList.remove('is-visible');
     }
 
     const activeScreenEl = SCREENS[name];
@@ -359,6 +385,53 @@
     }
 
     syncDebugUI();
+  }
+
+  function showScreen(name) {
+    if (!SCREENS[name]) return;
+
+    if (currentScreen === 'result' && name !== 'result') {
+      clearResultTimers();
+      resultSkipHintEl.hidden = true;
+      resultActionsEl.hidden = false;
+    }
+
+    if (screenFadeTimer !== null) {
+      clearTimeout(screenFadeTimer);
+      screenFadeTimer = null;
+    }
+
+    const sameScreen = hasInitializedScreen && displayedScreen === name && SCREENS[name].classList.contains('active');
+    currentScreen = name;
+
+    if (sameScreen) {
+      SCREENS[name].classList.add('is-visible');
+      return;
+    }
+
+    const instant = !hasInitializedScreen || prefersReducedMotion();
+    hasInitializedScreen = true;
+
+    if (instant) {
+      commitScreenSwap(name);
+      SCREENS[name].classList.add('is-visible');
+      return;
+    }
+
+    const outgoing = SCREENS[displayedScreen];
+    if (outgoing) {
+      outgoing.classList.remove('is-visible');
+    }
+
+    screenFadeTimer = setTimeout(() => {
+      screenFadeTimer = null;
+      commitScreenSwap(name);
+      requestAnimationFrame(() => {
+        if (currentScreen === name && SCREENS[name]) {
+          SCREENS[name].classList.add('is-visible');
+        }
+      });
+    }, SCREEN_FADE_HALF_MS);
   }
 
   function setWaiting(waiting) {
@@ -384,8 +457,9 @@
       orb.setState('thinking');
       syncDebugUI();
       if (currentScreen === 'game') {
-        questionTextEl.classList.add('question-text--thinking');
-        questionTextEl.textContent = '...';
+        questionAreaEl.classList.add('is-quiet');
+        questionLeadEl.textContent = '';
+        questionTextEl.textContent = '';
       }
     } else {
       pauseNextTurn = false;
@@ -398,7 +472,10 @@
     clearResultTimers();
     stopPreviewSpeak();
     resetTileHistory();
+    voice.resetGame();
     gameStartCandidates = null;
+    wrongGuessPending = false;
+    activeTurnKind = 'question';
     ringSegmentCount = 0;
     ringSegments = [];
     ringGroup.innerHTML = '';
@@ -410,8 +487,9 @@
     tileAreaEl.hidden = true;
     tileRowEl.innerHTML = '';
     letterStripWrapEl.hidden = true;
-    questionTextEl.classList.add('question-text--thinking');
-    questionTextEl.textContent = '...';
+    questionAreaEl.classList.add('is-quiet');
+    questionLeadEl.textContent = '';
+    questionTextEl.textContent = '';
 
     orb.setFocus(0.08);
     orb.setStrain(0);
@@ -632,6 +710,7 @@
     tileAreaEl.hidden = false;
   }
 
+  // ---- Categories & Dictionary (display-only) ----
   function renderCategories(items) {
     categoryListEl.innerHTML = '';
     if (!Array.isArray(items) || items.length === 0) {
@@ -669,14 +748,117 @@
     }
   }
 
-  // ---- Typewriter with gentle simulated speak envelope ----
+  function renderDictionaryTabs(categories) {
+    dictTabsEl.innerHTML = '';
+    if (!Array.isArray(categories)) return;
+
+    for (const item of categories) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.role = 'tab';
+      tab.className = 'dict-tab';
+      tab.dataset.category = item.name;
+      tab.textContent = item.name;
+      const isActive = item.name === dictActiveCategory;
+      tab.classList.toggle('is-active', isActive);
+      tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
+      tab.addEventListener('click', () => {
+        selectDictionaryCategory(item.name);
+      });
+      dictTabsEl.appendChild(tab);
+    }
+  }
+
+  function renderDictionaryWords() {
+    dictListEl.innerHTML = '';
+    if (!dictActiveCategory || !dictWordsCache.has(dictActiveCategory)) {
+      dictCountEl.textContent = '';
+      const loading = document.createElement('span');
+      loading.className = 'dict-empty';
+      loading.textContent = 'Loading words...';
+      dictListEl.appendChild(loading);
+      return;
+    }
+
+    const words = dictWordsCache.get(dictActiveCategory) || [];
+    const query = dictSearchEl.value.trim().toLowerCase();
+    const filtered = query ? words.filter((w) => w.toLowerCase().includes(query)) : words;
+
+    dictCountEl.textContent = query
+      ? `${filtered.length} / ${words.length} matching`
+      : `${words.length} words`;
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'dict-empty';
+      empty.textContent = 'No matching words.';
+      dictListEl.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const word of filtered) {
+      const item = document.createElement('span');
+      item.className = 'dict-word';
+      item.textContent = word;
+      frag.appendChild(item);
+    }
+    dictListEl.appendChild(frag);
+    dictListEl.scrollTop = 0;
+  }
+
+  function selectDictionaryCategory(catName) {
+    dictActiveCategory = catName;
+    for (const tab of dictTabsEl.querySelectorAll('.dict-tab')) {
+      const active = tab.dataset.category === catName;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+
+    if (dictWordsCache.has(catName)) {
+      renderDictionaryWords();
+    } else {
+      renderDictionaryWords();
+      window.orb.send({ cmd: 'list_words', category: catName });
+    }
+  }
+
+  function openDictionaryScreen() {
+    dictSearchEl.value = '';
+    showScreen('dictionary');
+
+    if (Array.isArray(cachedCategories) && cachedCategories.length > 0) {
+      const initial = dictActiveCategory || cachedCategories[0].name;
+      renderDictionaryTabs(cachedCategories);
+      selectDictionaryCategory(initial);
+    } else {
+      pendingCategoryTarget = 'dictionary';
+      dictCountEl.textContent = '';
+      dictTabsEl.innerHTML = '';
+      dictListEl.innerHTML = '<span class="dict-empty">Loading categories...</span>';
+      window.orb.send({ cmd: 'list_categories' });
+    }
+  }
+
+  function openCategoriesScreen() {
+    if (Array.isArray(cachedCategories) && cachedCategories.length > 0) {
+      renderCategories(cachedCategories);
+      showScreen('categories');
+      return;
+    }
+    pendingCategoryTarget = 'categories';
+    categoryListEl.innerHTML = '<p class="panel-body">Loading categories...</p>';
+    showScreen('categories');
+    sendCommand({ cmd: 'list_categories' });
+  }
+
+  // ---- Typewriter with gentle simulated speak envelope & clean aria-live ----
   function startTypewriter(text, turnKind) {
     cancelTypewriter();
     stopPreviewSpeak();
     const full = String(text || '');
     typewriterFullText = full;
-    questionTextEl.classList.remove('question-text--thinking');
-    questionTextEl.setAttribute('aria-label', full);
+    questionAreaEl.classList.remove('is-quiet');
 
     if (!full || prefersReducedMotion()) {
       questionTextEl.textContent = full;
@@ -688,8 +870,16 @@
       return;
     }
 
+    // Complete text once for screen readers inside the aria-live region;
+    // visual typewriter spans are aria-hidden to avoid character-by-character stuttering.
+    const srSpan = document.createElement('span');
+    srSpan.className = 'sr-only';
+    srSpan.textContent = full;
+
     const revealedSpan = document.createElement('span');
     revealedSpan.className = 'tw-revealed';
+    revealedSpan.setAttribute('aria-hidden', 'true');
+
     const pendingSpan = document.createElement('span');
     pendingSpan.className = 'tw-pending';
     pendingSpan.setAttribute('aria-hidden', 'true');
@@ -699,6 +889,7 @@
     pendingSpan.textContent = full;
 
     questionTextEl.textContent = '';
+    questionTextEl.appendChild(srSpan);
     questionTextEl.appendChild(revealedSpan);
     questionTextEl.appendChild(pendingSpan);
 
@@ -715,7 +906,6 @@
       revealedSpan.textContent = full.slice(0, index);
       pendingSpan.textContent = full.slice(index);
 
-      // Gentle simulated voice envelope while text types out
       const ch = full[index - 1] || ' ';
       const isPauseChar = /[\s,.;:?!]/.test(ch);
       const t = (performance.now() - startMs) / 1000;
@@ -740,6 +930,14 @@
     const focus = deriveFocus(msg.candidatesLeft, gameStartCandidates);
     const strain = deriveStrain(msg.attemptsLeft);
 
+    const leadLine = voice.getTurnLead({
+      kind: activeTurnKind,
+      focus,
+      afterWrongGuess: wrongGuessPending,
+    });
+    wrongGuessPending = false;
+    questionLeadEl.textContent = leadLine;
+
     setRingOpen(false);
     renderAttemptRing(msg.attemptsLeft, msg.maxAttempts);
     renderStatusLine(msg.candidatesLeft, msg.attemptsLeft, msg.maxAttempts);
@@ -747,6 +945,10 @@
     orb.setFocus(focus);
     orb.setStrain(strain);
     orb.setState(activeTurnKind === 'guess' ? 'guessing' : 'asking');
+
+    if (activeTurnKind === 'guess') {
+      audio.play('guess');
+    }
 
     renderTileRow(msg.pattern, msg.hints);
     renderLetterStrip(msg.hints);
@@ -866,24 +1068,25 @@
     btnPlayAgain.hidden = !currentCategory;
 
     if (msg.result === 'won') {
-      resultHeadingEl.textContent = 'Word found';
+      resultHeadingEl.textContent = voice.getWinLine();
       resultDetailEl.textContent = `${msg.attemptsUsed} of ${msg.maxAttempts} attempts`;
+      audio.play('win');
       showScreen('result');
       startWinAnimation(msg.word);
     } else if (msg.result === 'lost') {
       if (typeof msg.maxAttempts === 'number') {
         renderAttemptRing(0, msg.maxAttempts);
       }
-      resultHeadingEl.textContent = 'Out of attempts';
+      resultHeadingEl.textContent = voice.getLoseLine();
       resultDetailEl.textContent = `${msg.attemptsUsed} of ${msg.maxAttempts} attempts used`;
+      audio.play('lose');
       showScreen('result');
       startLoseAnimation();
     } else if (msg.result === 'no_word_fits') {
       setRingOpen(false);
       orb.setState('inconsistent');
-      resultHeadingEl.textContent = 'No matching word';
-      resultDetailEl.textContent =
-        'No word in this list matches all of your answers.';
+      resultHeadingEl.textContent = voice.getNoWordFitsLine();
+      resultDetailEl.textContent = '';
       btnResultUndo.hidden = false;
       showScreen('result');
     } else {
@@ -923,8 +1126,27 @@
 
     if (msg.type === 'categories') {
       setWaiting(false);
-      renderCategories(msg.items);
-      showScreen('categories');
+      cachedCategories = Array.isArray(msg.items) ? msg.items : [];
+      if (pendingCategoryTarget === 'dictionary' && currentScreen === 'dictionary') {
+        renderDictionaryTabs(cachedCategories);
+        if (cachedCategories.length > 0) {
+          selectDictionaryCategory(dictActiveCategory || cachedCategories[0].name);
+        } else {
+          dictListEl.innerHTML = '<span class="dict-empty">No categories available.</span>';
+        }
+      } else {
+        renderCategories(cachedCategories);
+        showScreen('categories');
+      }
+    } else if (msg.type === 'words') {
+      const cat = String(msg.category || '');
+      const items = Array.isArray(msg.items) ? msg.items.map(String) : [];
+      if (cat) {
+        dictWordsCache.set(cat, items);
+        if (currentScreen === 'dictionary' && dictActiveCategory === cat) {
+          renderDictionaryWords();
+        }
+      }
     } else if (msg.type === 'turn') {
       handleTurnMessage(msg);
     } else if (msg.type === 'end') {
@@ -952,6 +1174,8 @@
     cancelPendingReveal();
     clearResultTimers();
     setWaiting(false);
+    cachedCategories = null;
+    dictWordsCache.clear();
     if (currentScreen === 'error') {
       showScreen('menu');
     }
@@ -968,15 +1192,13 @@
   });
 
   // Menu actions
-  btnPlay.addEventListener('click', () => {
-    categoryListEl.innerHTML = '<p class="panel-body">Loading categories...</p>';
-    showScreen('categories');
-    sendCommand({ cmd: 'list_categories' });
-  });
-
-  btnDictionary.addEventListener('click', () => showScreen('dictionary'));
+  btnPlay.addEventListener('click', openCategoriesScreen);
   btnRules.addEventListener('click', () => showScreen('rules'));
+  btnDictionary.addEventListener('click', openDictionaryScreen);
   btnExit.addEventListener('click', () => window.orb.exitApp());
+
+  // Dictionary filter input
+  dictSearchEl.addEventListener('input', renderDictionaryWords);
 
   // Navigation buttons
   btnCategoriesBack.addEventListener('click', () => {
@@ -991,18 +1213,24 @@
   function answerYes() {
     if (currentScreen !== 'game' || waitingForEngine) return;
     gameNoticeEl.textContent = '';
+    wrongGuessPending = false;
+    audio.play('tick', 'yes');
     sendCommand({ cmd: 'answer', value: true }, { withThinking: true });
   }
 
   function answerNo() {
     if (currentScreen !== 'game' || waitingForEngine) return;
     gameNoticeEl.textContent = '';
+    wrongGuessPending = activeTurnKind === 'guess';
+    audio.play('tick', 'no');
     sendCommand({ cmd: 'answer', value: false }, { withThinking: true });
   }
 
   function doUndo() {
     if (currentScreen !== 'game' || waitingForEngine) return;
     gameNoticeEl.textContent = '';
+    wrongGuessPending = false;
+    audio.play('tick');
     sendCommand({ cmd: 'undo' });
   }
 
@@ -1012,8 +1240,11 @@
     clearResultTimers();
     stopPreviewSpeak();
     resetTileHistory();
+    voice.resetGame();
     setWaiting(false);
     gameStartCandidates = null;
+    wrongGuessPending = false;
+    activeTurnKind = 'question';
     ringSegmentCount = 0;
     ringSegments = [];
     ringGroup.innerHTML = '';
@@ -1025,6 +1256,50 @@
   btnNo.addEventListener('click', answerNo);
   btnUndo.addEventListener('click', doUndo);
   btnMenu.addEventListener('click', backToMenu);
+
+  // Synced audio controls (Menu + Game status line)
+  const muteButtons = [btnMute, btnMenuMute];
+  const volumeSliders = [volumeSliderEl, menuVolumeSliderEl];
+
+  function syncAudioUI() {
+    const isMuted = audio.isMuted();
+    const vol = audio.getVolume();
+    for (const btn of muteButtons) {
+      if (!btn) continue;
+      btn.textContent = isMuted ? '[M] muted' : '[M] mute';
+      btn.classList.toggle('is-muted', isMuted);
+      btn.setAttribute('aria-pressed', isMuted ? 'true' : 'false');
+    }
+    for (const slider of volumeSliders) {
+      if (!slider) continue;
+      if (document.activeElement !== slider) {
+        slider.value = vol.toFixed(2);
+      }
+    }
+    if (debugSoundsEl) {
+      const ambBtn = debugSoundsEl.querySelector('[data-sound="ambient"]');
+      if (ambBtn) {
+        ambBtn.classList.toggle('is-active', audio.isAmbientEnabled() && !isMuted);
+      }
+    }
+  }
+
+  for (const btn of muteButtons) {
+    if (btn) btn.addEventListener('click', () => audio.toggleMute());
+  }
+
+  for (const slider of volumeSliders) {
+    if (!slider) continue;
+    slider.addEventListener('input', () => {
+      const nextVol = Number(slider.value);
+      if (audio.isMuted() && nextVol > 0) {
+        audio.setMuted(false);
+      }
+      audio.setVolume(nextVol);
+    });
+  }
+
+  audio.onChange(syncAudioUI);
 
   // Result actions
   btnResultUndo.addEventListener('click', () => {
@@ -1235,6 +1510,28 @@
       debugTurnsEl.appendChild(btn);
     }
 
+    const soundTests = [
+      { id: 'ambient', label: 'ambient (toggle)', action: () => audio.toggleAmbient() },
+      { id: 'tick', label: 'tick', action: () => audio.play('tick') },
+      { id: 'guess', label: 'guess', action: () => audio.play('guess') },
+      { id: 'win', label: 'win', action: () => audio.play('win') },
+      { id: 'lose', label: 'lose', action: () => audio.play('lose') },
+    ];
+
+    for (const item of soundTests) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'debug-btn';
+      btn.dataset.sound = item.id;
+      btn.textContent = item.label;
+      btn.addEventListener('click', () => {
+        audio.unlock();
+        item.action();
+        syncAudioUI();
+      });
+      debugSoundsEl.appendChild(btn);
+    }
+
     debugCloseBtn.addEventListener('click', () => {
       debugPanelEl.hidden = true;
     });
@@ -1243,12 +1540,16 @@
   function toggleDebugPanel() {
     if (!devPanelAllowed || !debugPanelEl) return;
     debugPanelEl.hidden = !debugPanelEl.hidden;
-    if (!debugPanelEl.hidden) syncDebugUI();
+    if (!debugPanelEl.hidden) {
+      syncDebugUI();
+      syncAudioUI();
+    }
   }
 
   buildLetterStrip();
   buildDebugPanel();
   applyStatusLineVisibility();
+  syncAudioUI();
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (event) => {
@@ -1264,14 +1565,50 @@
 
     if (event.ctrlKey || event.metaKey || event.altKey) return;
 
+    // Inside Dictionary search input: allow typing freely, Esc clears search or returns to menu
+    if (isEditableElement(document.activeElement)) {
+      if (event.key === 'Escape' && currentScreen === 'dictionary') {
+        event.preventDefault();
+        if (dictSearchEl.value !== '') {
+          dictSearchEl.value = '';
+          renderDictionaryWords();
+        } else {
+          dictSearchEl.blur();
+          showScreen('menu');
+        }
+      }
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+
+    if (key === 'm') {
+      event.preventDefault();
+      audio.toggleMute();
+      return;
+    }
+
     if (currentScreen === 'result' && resultAnimActive && event.key === 'Enter') {
       event.preventDefault();
       completeResultAnimation();
       return;
     }
 
-    if (currentScreen === 'game') {
-      const key = event.key.toLowerCase();
+    if (currentScreen === 'menu') {
+      if (key === 'p') {
+        event.preventDefault();
+        openCategoriesScreen();
+      } else if (key === 'r') {
+        event.preventDefault();
+        showScreen('rules');
+      } else if (key === 'd') {
+        event.preventDefault();
+        openDictionaryScreen();
+      } else if (key === 'q') {
+        event.preventDefault();
+        window.orb.exitApp();
+      }
+    } else if (currentScreen === 'game') {
       if (key === 'y') {
         event.preventDefault();
         answerYes();
