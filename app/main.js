@@ -196,7 +196,7 @@ function startEngine() {
       ? `Process exited (${reason}).\n${stderrChunks.trim()}`
       : `Process exited unexpectedly (${reason}).`;
     reportEngineError(
-      'Madame Orb Lost Connection',
+      'Engine Disconnected',
       'The game engine stopped unexpectedly. Click Restart to try again.',
       detail
     );
@@ -211,8 +211,8 @@ function createWindow() {
     height: 740,
     minWidth: 720,
     minHeight: 600,
-    backgroundColor: '#1b1035',
-    title: "Madame Orb's Parlor",
+    backgroundColor: '#070b12',
+    title: 'Reader',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -231,6 +231,7 @@ function createWindow() {
 
 // IPC handlers
 ipcMain.handle('engine:status', () => engineState);
+ipcMain.handle('app:is-packaged', () => app.isPackaged);
 
 ipcMain.on('engine:send', (_event, cmd) => {
   if (!cmd || typeof cmd !== 'object') return;

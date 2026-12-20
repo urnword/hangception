@@ -5,23 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; img-src 'self' data:;">
-  <title>Madame Orb's Parlor</title>
+  <title>Reader</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Full-viewport canvas layer for win confetti / gold burst and lose sparks -->
-  <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
-
-  <main class="parlor">
+  <main class="stage">
     <!-- SCREEN 1: MAIN MENU -->
     <section id="screen-menu" class="screen active" aria-label="Main Menu">
-      <h1 class="title">Madame Orb's Parlor</h1>
-      <p class="subtitle">Think of a secret word. The crystal ball will find it.</p>
+      <div class="orb-slot orb-slot--menu" data-orb-slot="menu"></div>
 
-      <div class="ball-wrap ball-wrap--menu" data-ball-slot></div>
+      <h1 class="title">Reader</h1>
+      <p class="subtitle">Think of a secret word. I will try to read it.</p>
 
       <nav class="menu-buttons" aria-label="Main actions">
-        <button id="btn-play" class="btn btn--primary" type="button">Play</button>
+        <button id="btn-play" class="btn btn--accent" type="button">Play</button>
         <button id="btn-dictionary" class="btn" type="button">Dictionary</button>
         <button id="btn-rules" class="btn" type="button">Rules</button>
         <button id="btn-exit" class="btn btn--subtle" type="button">Exit</button>
@@ -30,151 +27,170 @@
 
     <!-- SCREEN 2: CATEGORY PICK -->
     <section id="screen-categories" class="screen" aria-label="Choose a Category">
-      <h2 class="screen-heading">Choose a Category</h2>
-      <p class="screen-hint">Pick a deck, then secretly think of one word from it.</p>
+      <h2 class="screen-heading">Choose a category</h2>
+      <p class="screen-hint">Pick a list, then think of one word from it.</p>
 
       <div id="category-list" class="category-grid" aria-live="polite"></div>
 
       <div class="screen-footer">
-        <button id="btn-categories-back" class="btn btn--subtle" type="button">Back to Menu</button>
+        <button id="btn-categories-back" class="btn btn--subtle" type="button">
+          <span class="key-hint">Esc</span> Back
+        </button>
       </div>
     </section>
 
     <!-- SCREEN 3: GAME -->
-    <section id="screen-game" class="screen" aria-label="Game">
-      <header class="game-top">
-        <div class="game-meta">
-          <span id="game-category" class="meta-pill"></span>
-          <span id="game-candidates" class="meta-pill meta-pill--dim"></span>
+    <section id="screen-game" class="screen screen--game" aria-label="Game">
+      <div class="game-main">
+        <div class="orb-slot orb-slot--game" data-orb-slot="game" role="img" aria-label="Orb and attempts remaining"></div>
+
+        <div id="question-area" class="question-area">
+          <p id="question-text" class="question-text" aria-live="polite"></p>
         </div>
-        <div id="attempt-stars" class="stars" aria-label="Attempts remaining"></div>
-      </header>
 
-      <div class="ball-wrap ball-wrap--game" data-ball-slot></div>
+        <!-- Word tile row + optional length readout (hidden cleanly if neither pattern nor hints usable) -->
+        <div id="tile-area" class="tile-area" hidden>
+          <span id="length-badge" class="length-badge" hidden></span>
+          <div id="tile-row" class="tile-row" aria-label="Word pattern"></div>
+        </div>
 
-      <div id="question-panel" class="question-panel">
-        <div id="turn-badge" class="turn-badge" hidden>Guess</div>
-        <p id="question-text" class="question-text" aria-live="polite"></p>
+        <!-- Display-only A-Z letter strip (hidden when hints are absent/null) -->
+        <div id="letter-strip-wrap" class="letter-strip-wrap" hidden>
+          <div id="letter-strip" class="letter-strip" aria-hidden="true"></div>
+          <p id="letter-strip-summary" class="sr-only"></p>
+        </div>
+
+        <p id="game-notice" class="game-notice" role="status" aria-live="polite"></p>
+
+        <div class="game-controls">
+          <button id="btn-yes" class="btn btn--action" type="button">
+            <span class="key-hint">Y</span> yes
+          </button>
+          <button id="btn-no" class="btn btn--action" type="button">
+            <span class="key-hint">N</span> no
+          </button>
+          <button id="btn-undo" class="btn btn--action" type="button">
+            <span class="key-hint">U</span> undo
+          </button>
+          <button id="btn-menu" class="btn btn--subtle" type="button">
+            <span class="key-hint">Esc</span> menu
+          </button>
+        </div>
       </div>
 
-      <!-- Word tile row + optional length badge (hidden cleanly if neither pattern nor hints usable) -->
-      <div id="tile-area" class="tile-area" hidden>
-        <span id="length-badge" class="length-badge" hidden></span>
-        <div id="tile-row" class="tile-row" aria-label="Word pattern"></div>
-      </div>
-
-      <!-- Display-only A-Z letter strip (hidden when hints are absent/null) -->
-      <div id="letter-strip-wrap" class="letter-strip-wrap" hidden>
-        <div id="letter-strip" class="letter-strip" aria-hidden="true"></div>
-        <p id="letter-strip-summary" class="sr-only"></p>
-      </div>
-
-      <p id="game-notice" class="game-notice" role="status" aria-live="polite"></p>
-
-      <div class="game-controls">
-        <button id="btn-yes" class="btn btn--yes" type="button">
-          YES <span class="key-hint">Y</span>
-        </button>
-        <button id="btn-no" class="btn btn--no" type="button">
-          NO <span class="key-hint">N</span>
-        </button>
-        <button id="btn-undo" class="btn" type="button">
-          UNDO <span class="key-hint">U</span>
-        </button>
-        <button id="btn-menu" class="btn btn--subtle" type="button">
-          MENU <span class="key-hint">Esc</span>
-        </button>
-      </div>
+      <footer id="status-line" class="status-line" aria-live="polite">
+        <span id="status-readout" class="status-line__readout"></span>
+        <span class="status-line__hint">[I] hide status</span>
+      </footer>
     </section>
 
     <!-- SCREEN 4: RESULT -->
     <section id="screen-result" class="screen" aria-label="Game Result">
-      <div class="ball-wrap ball-wrap--result" data-ball-slot></div>
+      <div class="orb-slot orb-slot--result" data-orb-slot="result"></div>
 
-      <div class="panel result-panel">
+      <div class="result-block">
         <h2 id="result-heading" class="screen-heading"></h2>
         <div id="result-word-tiles" class="tile-row tile-row--result" aria-label="Revealed word" hidden></div>
         <p id="result-detail" class="result-detail"></p>
-        <p id="result-skip-hint" class="result-skip-hint" hidden>Click or press Enter to continue</p>
+        <p id="result-skip-hint" class="result-skip-hint" hidden>click or press enter to continue</p>
 
         <div id="result-actions" class="result-actions">
           <button id="btn-result-undo" class="btn" type="button" hidden>Undo last answer</button>
-          <button id="btn-play-again" class="btn btn--primary" type="button">Play again (same category)</button>
+          <button id="btn-play-again" class="btn btn--accent" type="button">Play again</button>
           <button id="btn-result-menu" class="btn btn--subtle" type="button">Main menu</button>
         </div>
       </div>
     </section>
 
-    <!-- SCREEN 5: DICTIONARY (PLACEHOLDER) -->
+    <!-- SCREEN 5: DICTIONARY -->
     <section id="screen-dictionary" class="screen" aria-label="Dictionary">
-      <div class="panel placeholder-panel">
+      <div class="panel">
         <h2 class="screen-heading">Dictionary</h2>
         <p class="panel-body">
           The word list browser will be added in a later phase. For now, choose Play from the main
           menu to pick a category and start a game.
         </p>
-        <button id="btn-dictionary-back" class="btn btn--subtle" type="button">Back to Menu</button>
+        <button id="btn-dictionary-back" class="btn btn--subtle" type="button">
+          <span class="key-hint">Esc</span> Back
+        </button>
       </div>
     </section>
 
-    <!-- SCREEN 6: RULES (PLACEHOLDER) -->
+    <!-- SCREEN 6: RULES -->
     <section id="screen-rules" class="screen" aria-label="Rules">
-      <div class="panel placeholder-panel">
+      <div class="panel">
         <h2 class="screen-heading">Rules</h2>
         <p class="panel-body">
-          Full parlor rules will be added in a later phase. In short: think of a word from the
-          chosen category, answer Madame Orb's yes/no questions honestly, and see if she can guess
-          it before her attempt stars run out.
+          Full rules will be added in a later phase. In short: think of a word from the chosen
+          category, answer the yes/no questions honestly, and see if it can be guessed before the
+          attempts run out.
         </p>
-        <button id="btn-rules-back" class="btn btn--subtle" type="button">Back to Menu</button>
+        <button id="btn-rules-back" class="btn btn--subtle" type="button">
+          <span class="key-hint">Esc</span> Back
+        </button>
       </div>
     </section>
 
     <!-- SCREEN 7: ENGINE ERROR / CRASH -->
     <section id="screen-error" class="screen" aria-label="Engine Error">
-      <div class="panel error-panel">
+      <div class="panel panel--warn">
         <h2 id="error-title" class="screen-heading">Engine Error</h2>
         <p id="error-message" class="panel-body"></p>
         <pre id="error-detail" class="error-detail" hidden></pre>
         <div class="result-actions">
-          <button id="btn-restart" class="btn btn--primary" type="button">Restart</button>
+          <button id="btn-restart" class="btn btn--accent" type="button">Restart</button>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- Hidden dev preview panel (toggle with F2 or Ctrl+Shift+D) -->
+  <!-- Dev preview panel (toggle with F2 or Ctrl+Shift+D; disabled in packaged builds) -->
   <aside id="debug-panel" class="debug-panel" aria-label="Dev Preview" hidden>
     <div class="debug-panel__header">
       <span class="debug-panel__title">Dev Preview</span>
-      <button id="debug-cycle" class="debug-btn debug-btn--accent" type="button">Next</button>
+      <button id="debug-cycle" class="debug-btn" type="button">Next</button>
+      <button id="debug-reset" class="debug-btn" type="button">Reset</button>
       <button id="debug-close" class="debug-btn" type="button" aria-label="Close preview">×</button>
     </div>
 
-    <div id="debug-expressions" class="debug-panel__grid"></div>
-
-    <div class="debug-panel__row">
-      <span class="debug-panel__label">Cracks:</span>
-      <div id="debug-cracks" class="debug-panel__cracks"></div>
+    <div class="debug-panel__section">
+      <span class="debug-panel__label">Orb state</span>
+      <div id="debug-states" class="debug-panel__grid"></div>
     </div>
 
     <div class="debug-panel__section">
-      <span class="debug-panel__label">Result animations:</span>
-      <div class="debug-panel__grid">
-        <button id="debug-play-win" class="debug-btn" type="button">Play win animation</button>
-        <button id="debug-play-lose" class="debug-btn" type="button">Play lose animation</button>
+      <span class="debug-panel__label">Orb values</span>
+      <div id="debug-sliders" class="debug-sliders">
+        <label class="debug-slider">
+          <span class="debug-slider__name">focus</span>
+          <input id="debug-focus" type="range" min="0" max="1" step="0.01" value="0.46">
+          <span id="debug-focus-val" class="debug-slider__val">0.46</span>
+        </label>
+        <label class="debug-slider">
+          <span class="debug-slider__name">energy</span>
+          <input id="debug-energy" type="range" min="0" max="1" step="0.01" value="0.16">
+          <span id="debug-energy-val" class="debug-slider__val">0.16</span>
+        </label>
+        <label class="debug-slider">
+          <span class="debug-slider__name">speak</span>
+          <input id="debug-speak" type="range" min="0" max="1" step="0.01" value="0.00">
+          <span id="debug-speak-val" class="debug-slider__val">0.00</span>
+        </label>
+        <label class="debug-slider">
+          <span class="debug-slider__name">strain</span>
+          <input id="debug-strain" type="range" min="0" max="1" step="0.01" value="0.00">
+          <span id="debug-strain-val" class="debug-slider__val">0.00</span>
+        </label>
       </div>
-      <button id="debug-reset-ball" class="debug-btn debug-btn--full" type="button">Reset ball</button>
     </div>
 
     <div class="debug-panel__section">
-      <span class="debug-panel__label">Sample turns (tiles &amp; A-Z):</span>
+      <span class="debug-panel__label">Sample turns (tiles &amp; A-Z)</span>
       <div id="debug-turns" class="debug-panel__grid"></div>
     </div>
   </aside>
 
-  <script src="particles.js"></script>
-  <script src="ball.js"></script>
+  <script src="orb.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

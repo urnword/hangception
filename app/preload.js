@@ -29,6 +29,10 @@ contextBridge.exposeInMainWorld('orb', {
     return ipcRenderer.invoke('engine:status');
   },
 
+  isPackaged() {
+    return ipcRenderer.invoke('app:is-packaged');
+  },
+
   restart() {
     ipcRenderer.send('engine:restart');
   },

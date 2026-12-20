@@ -1,10 +1,10 @@
 'use strict';
 
-// Screen state machine + Phase 2 expressions/stars/cracks + Phase 3 tiles, A-Z strip & win/lose animations.
+// Screen state machine, thin attempt ring, orb focus/strain mapping, tiles & A-Z strip,
+// status readout, and dev preview panel (DESIGN_V2 R1).
 // No game logic lives here — all questions, guesses, patterns, hints, and attempt counts come from the C++ engine.
 (function () {
-  const CONFIDENT_CANDIDATES_THRESHOLD = 10;
-  const NERVOUS_ATTEMPTS_THRESHOLD = 3;
+  const LOW_ATTEMPTS_THRESHOLD = 3;
   const THINKING_PAUSE_MS = 620;
   const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -31,11 +31,8 @@
   const btnCategoriesBack = document.getElementById('btn-categories-back');
 
   // Game screen elements
-  const gameCategoryEl = document.getElementById('game-category');
-  const gameCandidatesEl = document.getElementById('game-candidates');
-  const attemptStarsEl = document.getElementById('attempt-stars');
-  const questionPanelEl = document.getElementById('question-panel');
-  const turnBadgeEl = document.getElementById('turn-badge');
+  const gameOrbSlotEl = SCREENS.game.querySelector('[data-orb-slot]');
+  const questionAreaEl = document.getElementById('question-area');
   const questionTextEl = document.getElementById('question-text');
   const tileAreaEl = document.getElementById('tile-area');
   const lengthBadgeEl = document.getElementById('length-badge');
@@ -48,6 +45,8 @@
   const btnNo = document.getElementById('btn-no');
   const btnUndo = document.getElementById('btn-undo');
   const btnMenu = document.getElementById('btn-menu');
+  const statusLineEl = document.getElementById('status-line');
+  const statusReadoutEl = document.getElementById('status-readout');
 
   // Result screen elements
   const resultHeadingEl = document.getElementById('result-heading');
@@ -59,7 +58,7 @@
   const btnPlayAgain = document.getElementById('btn-play-again');
   const btnResultMenu = document.getElementById('btn-result-menu');
 
-  // Placeholder screen buttons
+  // Dictionary & Rules screen buttons
   const btnDictionaryBack = document.getElementById('btn-dictionary-back');
   const btnRulesBack = document.getElementById('btn-rules-back');
 
@@ -69,29 +68,46 @@
   const errorDetailEl = document.getElementById('error-detail');
   const btnRestart = document.getElementById('btn-restart');
 
-  // Hidden dev preview panel elements
+  // Dev preview panel elements (disabled in packaged builds)
   const debugPanelEl = document.getElementById('debug-panel');
-  const debugExpressionsEl = document.getElementById('debug-expressions');
-  const debugCracksEl = document.getElementById('debug-cracks');
+  const debugStatesEl = document.getElementById('debug-states');
   const debugCycleBtn = document.getElementById('debug-cycle');
+  const debugResetBtn = document.getElementById('debug-reset');
   const debugCloseBtn = document.getElementById('debug-close');
-  const debugPlayWinBtn = document.getElementById('debug-play-win');
-  const debugPlayLoseBtn = document.getElementById('debug-play-lose');
-  const debugResetBallBtn = document.getElementById('debug-reset-ball');
   const debugTurnsEl = document.getElementById('debug-turns');
+  const debugSliders = {
+    focus: {
+      input: document.getElementById('debug-focus'),
+      val: document.getElementById('debug-focus-val'),
+    },
+    energy: {
+      input: document.getElementById('debug-energy'),
+      val: document.getElementById('debug-energy-val'),
+    },
+    speak: {
+      input: document.getElementById('debug-speak'),
+      val: document.getElementById('debug-speak-val'),
+    },
+    strain: {
+      input: document.getElementById('debug-strain'),
+      val: document.getElementById('debug-strain-val'),
+    },
+  };
 
-  const ball = window.MadameBall;
-  const particles = window.OrbParticles;
-  ball.mountAll();
-  particles.init(document.getElementById('fx-canvas'));
+  const orb = window.Orb;
+  const ringGroup = orb.getAttemptRingGroup();
 
   let currentScreen = 'menu';
   let currentCategory = null;
   let waitingForEngine = false;
+  let statusLineVisible = true;
+  let devPanelAllowed = false;
 
-  // Star tracking
-  let starMaxCount = 0;
-  let lastAttemptsLeft = null;
+  // Game focus / attempt ring tracking
+  let gameStartCandidates = null;
+  let ringSegmentCount = 0;
+  let ringSegments = [];
+  let activeTurnKind = 'question';
 
   // Tile flip tracking (slotKey -> { known: boolean, letter: string })
   let prevTileStates = new Map();
@@ -106,6 +122,7 @@
   let pendingRevealTimer = null;
   let typewriterTimer = null;
   let typewriterFullText = '';
+  let previewSpeakTimer = null;
 
   // Result animation timers & state
   let resultAnimActive = false;
@@ -116,6 +133,140 @@
     return Boolean(reducedMotionQuery && reducedMotionQuery.matches);
   }
 
+  // ---- Focus & strain derivation (DESIGN_V2 section 5) ----
+  function deriveFocus(candidatesLeft, startCandidates) {
+    if (typeof candidatesLeft !== 'number') return 0.46;
+    const start = Math.max(2, Number(startCandidates) || candidatesLeft || 2);
+    const current = Math.max(1, candidatesLeft);
+    const raw = 1 - Math.log(current) / Math.log(start);
+    return Math.max(0, Math.min(1, raw));
+  }
+
+  function deriveStrain(attemptsLeft) {
+    if (typeof attemptsLeft !== 'number' || attemptsLeft > LOW_ATTEMPTS_THRESHOLD) {
+      return 0;
+    }
+    if (attemptsLeft <= 0) return 1.0;
+    if (attemptsLeft === 3) return 0.35;
+    if (attemptsLeft === 2) return 0.65;
+    return 0.92;
+  }
+
+  // ---- Thin attempt ring around the orb (DESIGN_V2 section 6) ----
+  function polarToCartesian(cx, cy, r, angleDeg) {
+    const rad = (angleDeg * Math.PI) / 180;
+    return {
+      x: cx + r * Math.cos(rad),
+      y: cy + r * Math.sin(rad),
+    };
+  }
+
+  function describeArc(cx, cy, r, startDeg, endDeg) {
+    const start = polarToCartesian(cx, cy, r, startDeg);
+    const end = polarToCartesian(cx, cy, r, endDeg);
+    const largeArcFlag = endDeg - startDeg <= 180 ? '0' : '1';
+    return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArcFlag} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+  }
+
+  function setRingVisible(visible) {
+    ringGroup.classList.toggle('attempt-ring--hidden', !visible);
+  }
+
+  function setRingOpen(open) {
+    ringGroup.classList.toggle('attempt-ring--open', Boolean(open));
+  }
+
+  function renderAttemptRing(attemptsLeft, maxAttempts) {
+    const total = Math.max(0, Math.floor(Number(maxAttempts) || 0));
+    const left = Math.max(0, Math.min(total, Math.floor(Number(attemptsLeft) || 0)));
+
+    if (gameOrbSlotEl) {
+      gameOrbSlotEl.setAttribute('aria-label', `${left} of ${total} attempts remaining`);
+    }
+
+    if (total === 0) {
+      ringGroup.innerHTML = '';
+      ringSegments = [];
+      ringSegmentCount = 0;
+      setRingVisible(false);
+      return;
+    }
+
+    if (total !== ringSegmentCount || ringSegments.length !== total) {
+      ringGroup.innerHTML = '';
+      ringSegments = [];
+      ringSegmentCount = total;
+
+      const cx = 160;
+      const cy = 160;
+      const radius = 144;
+      const sliceDeg = 360 / total;
+      const gapDeg = Math.min(6.5, sliceDeg * 0.24);
+
+      for (let i = 0; i < total; i++) {
+        const startDeg = -90 + i * sliceDeg + gapDeg * 0.5;
+        const endDeg = -90 + (i + 1) * sliceDeg - gapDeg * 0.5;
+        const seg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        seg.setAttribute('class', 'attempt-seg');
+        seg.setAttribute('d', describeArc(cx, cy, radius, startDeg, endDeg));
+        ringGroup.appendChild(seg);
+        ringSegments.push(seg);
+      }
+    }
+
+    const isWarn = left > 0 && left <= LOW_ATTEMPTS_THRESHOLD;
+    for (let i = 0; i < total; i++) {
+      const seg = ringSegments[i];
+      const active = i < left;
+      seg.classList.toggle('attempt-seg--active', active && !isWarn);
+      seg.classList.toggle('attempt-seg--warn', active && isWarn);
+      seg.classList.toggle('attempt-seg--used', !active);
+    }
+
+    setRingVisible(currentScreen === 'game' || currentScreen === 'result');
+  }
+
+  // ---- Status line readout (DESIGN_V2 section 7, toggled with I) ----
+  function renderStatusLine(candidatesLeft, attemptsLeft, maxAttempts) {
+    statusReadoutEl.innerHTML = '';
+    const parts = [];
+
+    if (typeof candidatesLeft === 'number') {
+      const candSpan = document.createElement('span');
+      candSpan.textContent = `candidates ${candidatesLeft}`;
+      parts.push(candSpan);
+    }
+
+    if (typeof attemptsLeft === 'number' && typeof maxAttempts === 'number') {
+      const attSpan = document.createElement('span');
+      attSpan.textContent = `attempts ${attemptsLeft}/${maxAttempts}`;
+      if (attemptsLeft <= LOW_ATTEMPTS_THRESHOLD) {
+        attSpan.className = 'status-line__warn';
+      }
+      parts.push(attSpan);
+    }
+
+    parts.forEach((node, idx) => {
+      if (idx > 0) {
+        const sep = document.createElement('span');
+        sep.textContent = '·';
+        sep.setAttribute('aria-hidden', 'true');
+        statusReadoutEl.appendChild(sep);
+      }
+      statusReadoutEl.appendChild(node);
+    });
+  }
+
+  function applyStatusLineVisibility() {
+    statusLineEl.classList.toggle('is-hidden', !statusLineVisible);
+  }
+
+  function toggleStatusLine() {
+    statusLineVisible = !statusLineVisible;
+    applyStatusLineVisibility();
+  }
+
+  // ---- Timers & cancellation ----
   function cancelPendingReveal() {
     if (pendingRevealTimer !== null) {
       clearTimeout(pendingRevealTimer);
@@ -124,14 +275,26 @@
     pauseNextTurn = false;
   }
 
+  function stopPreviewSpeak() {
+    if (previewSpeakTimer !== null) {
+      clearInterval(previewSpeakTimer);
+      previewSpeakTimer = null;
+    }
+  }
+
   function finishTypewriter() {
     if (typewriterTimer !== null) {
       clearInterval(typewriterTimer);
       typewriterTimer = null;
     }
+    orb.setSpeak(0);
     if (typewriterFullText !== '') {
       questionTextEl.classList.remove('question-text--thinking');
       questionTextEl.textContent = typewriterFullText;
+    }
+    if (currentScreen === 'game' && activeTurnKind !== 'guess' && orb.getState() === 'asking') {
+      orb.setState('waiting');
+      syncDebugUI();
     }
   }
 
@@ -141,6 +304,7 @@
       typewriterTimer = null;
     }
     typewriterFullText = '';
+    orb.setSpeak(0);
   }
 
   function clearResultTimers() {
@@ -163,44 +327,10 @@
     tileHistoryReady = false;
   }
 
-  function setBallState(expression, cracks) {
-    if (expression) ball.setExpression(expression);
-    if (typeof cracks === 'number') ball.setCracks(cracks);
-    syncDebugHighlight();
-  }
-
-  function restoreIntactBall(expression, cracks) {
-    ball.clearGoldBurst();
-    ball.setShudder(false);
-    ball.setShattered(false);
-    setBallState(expression || 'curious', typeof cracks === 'number' ? cracks : 0);
-  }
-
-  function expressionForTurn(msg) {
-    if (msg.kind === 'guess') return 'guessing';
-    if (typeof msg.attemptsLeft === 'number' && msg.attemptsLeft <= NERVOUS_ATTEMPTS_THRESHOLD) {
-      return 'nervous';
-    }
-    if (
-      typeof msg.candidatesLeft === 'number' &&
-      msg.candidatesLeft <= CONFIDENT_CANDIDATES_THRESHOLD
-    ) {
-      return 'confident';
-    }
-    return 'curious';
-  }
-
-  function cracksForAttemptsLeft(attemptsLeft) {
-    if (typeof attemptsLeft !== 'number' || attemptsLeft > NERVOUS_ATTEMPTS_THRESHOLD) {
-      return 0;
-    }
-    return Math.max(0, Math.min(3, NERVOUS_ATTEMPTS_THRESHOLD - attemptsLeft + 1));
-  }
-
+  // ---- Screen switching (pauses orb when off-screen) ----
   function showScreen(name) {
     if (currentScreen === 'result' && name !== 'result') {
       clearResultTimers();
-      particles.stop();
       resultSkipHintEl.hidden = true;
       resultActionsEl.hidden = false;
     }
@@ -210,10 +340,25 @@
       el.classList.toggle('active', key === name);
     }
 
-    if (name === 'menu') {
-      particles.stop();
-      restoreIntactBall('curious', 0);
+    const activeScreenEl = SCREENS[name];
+    const orbSlot = activeScreenEl ? activeScreenEl.querySelector('[data-orb-slot]') : null;
+
+    if (orbSlot) {
+      orb.attachTo(orbSlot);
+    } else {
+      orb.setVisible(false);
     }
+
+    if (name === 'menu') {
+      stopPreviewSpeak();
+      setRingOpen(false);
+      setRingVisible(false);
+      orb.reset();
+    } else if (name === 'game' || name === 'result') {
+      setRingVisible(ringSegmentCount > 0);
+    }
+
+    syncDebugUI();
   }
 
   function setWaiting(waiting) {
@@ -228,20 +373,19 @@
   function sendCommand(cmd, options) {
     const opts = options || {};
     cancelPendingReveal();
+    stopPreviewSpeak();
     setWaiting(true);
 
     if (opts.withThinking) {
       cancelTypewriter();
       pauseNextTurn = true;
       thinkingStartedAt = performance.now();
-      ball.clearGoldBurst();
-      ball.setShudder(false);
-      ball.setShattered(false);
-      setBallState('thinking');
+      setRingOpen(false);
+      orb.setState('thinking');
+      syncDebugUI();
       if (currentScreen === 'game') {
-        turnBadgeEl.hidden = true;
         questionTextEl.classList.add('question-text--thinking');
-        questionTextEl.textContent = 'Peering into the mist...';
+        questionTextEl.textContent = '...';
       }
     } else {
       pauseNextTurn = false;
@@ -252,25 +396,31 @@
 
   function prepareFreshGameView() {
     clearResultTimers();
-    particles.stop();
+    stopPreviewSpeak();
     resetTileHistory();
-    lastAttemptsLeft = null;
-    starMaxCount = 0;
+    gameStartCandidates = null;
+    ringSegmentCount = 0;
+    ringSegments = [];
+    ringGroup.innerHTML = '';
+    setRingOpen(false);
+    setRingVisible(false);
+
     gameNoticeEl.textContent = '';
-    gameCategoryEl.textContent = currentCategory || '';
-    gameCandidatesEl.textContent = '';
+    statusReadoutEl.textContent = '';
     tileAreaEl.hidden = true;
     tileRowEl.innerHTML = '';
     letterStripWrapEl.hidden = true;
-    attemptStarsEl.innerHTML = '';
-    restoreIntactBall('thinking', 0);
-    turnBadgeEl.hidden = true;
     questionTextEl.classList.add('question-text--thinking');
-    questionTextEl.textContent = 'Peering into the mist...';
+    questionTextEl.textContent = '...';
+
+    orb.setFocus(0.08);
+    orb.setStrain(0);
+    orb.setSpeak(0);
+    orb.setState('thinking');
     showScreen('game');
   }
 
-  // ---- Build persistent 26-key A-Z strip (display-only) ----
+  // ---- Build persistent 26-key A-Z strip (display-only, logic unchanged) ----
   function buildLetterStrip() {
     letterStripEl.innerHTML = '';
     letterKeyMap.clear();
@@ -311,11 +461,12 @@
     const parts = [];
     if (alwaysList.length > 0) parts.push(`Known letters: ${alwaysList.join(', ')}.`);
     if (neverList.length > 0) parts.push(`Ruled out: ${neverList.join(', ')}.`);
-    letterStripSummaryEl.textContent = parts.length > 0 ? parts.join(' ') : 'No letters confirmed or ruled out yet.';
+    letterStripSummaryEl.textContent =
+      parts.length > 0 ? parts.join(' ') : 'No letters confirmed or ruled out yet.';
     letterStripWrapEl.hidden = false;
   }
 
-  // ---- Tile row with 3D flip animations (forward & Undo flip-back) ----
+  // ---- Tile row with 3D flip animations (forward & Undo flip-back, logic unchanged) ----
   function createTileCard(spec, prevState, allowFlip) {
     const card = document.createElement('div');
     card.className = 'tile-card';
@@ -326,29 +477,32 @@
 
     const unknownFace = document.createElement('div');
     unknownFace.className = 'tile-face tile-face--unknown';
-    unknownFace.textContent = '?';
+    unknownFace.textContent = '_';
 
     const knownFace = document.createElement('div');
     knownFace.className = 'tile-face tile-face--known';
-    knownFace.textContent = spec.known ? spec.letter : (prevState && prevState.letter ? prevState.letter : '');
+    knownFace.textContent = spec.known
+      ? spec.letter
+      : prevState && prevState.letter
+      ? prevState.letter
+      : '';
 
     inner.appendChild(unknownFace);
     inner.appendChild(knownFace);
     card.appendChild(inner);
 
     const reduced = prefersReducedMotion();
-    const becameKnown = spec.known && allowFlip && (!prevState || !prevState.known || prevState.letter !== spec.letter);
+    const becameKnown =
+      spec.known && allowFlip && (!prevState || !prevState.known || prevState.letter !== spec.letter);
     const becameUnknown = !spec.known && allowFlip && Boolean(prevState && prevState.known);
 
     if (becameKnown && !reduced) {
-      // Start at unknown face, flip to known on next frame (400 ms 3D rotateX)
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           card.classList.add('is-known');
         });
       });
     } else if (becameUnknown && !reduced) {
-      // Start showing previous known letter without transition, then flip back to unknown
       card.classList.add('no-anim', 'is-known');
       requestAnimationFrame(() => {
         card.classList.remove('no-anim');
@@ -405,7 +559,11 @@
     const allowFlip = tileHistoryReady;
 
     function appendTile(key, letterOrNull) {
-      const known = letterOrNull !== null && letterOrNull !== undefined && letterOrNull !== '' && letterOrNull !== '_';
+      const known =
+        letterOrNull !== null &&
+        letterOrNull !== undefined &&
+        letterOrNull !== '' &&
+        letterOrNull !== '_';
       const letter = known ? String(letterOrNull).toUpperCase() : '';
       const spec = { key, known, letter };
       const prev = prevTileStates.get(key) || null;
@@ -511,65 +669,10 @@
     }
   }
 
-  function renderStars(attemptsLeft, maxAttempts) {
-    const total = Number(maxAttempts) || 0;
-    const left = Math.max(0, Math.min(total, Number(attemptsLeft) || 0));
-    attemptStarsEl.setAttribute('aria-label', `${left} of ${total} attempts remaining`);
-
-    if (total !== starMaxCount || attemptStarsEl.children.length !== total) {
-      attemptStarsEl.innerHTML = '';
-      starMaxCount = total;
-      lastAttemptsLeft = null;
-      for (let i = 0; i < total; i++) {
-        const star = document.createElement('span');
-        const isLit = i < left;
-        star.className = isLit ? 'star star--active' : 'star star--used';
-        star.textContent = isLit ? '✦' : '✧';
-        star.setAttribute('aria-hidden', 'true');
-        attemptStarsEl.appendChild(star);
-      }
-      lastAttemptsLeft = left;
-      return;
-    }
-
-    const prev = lastAttemptsLeft === null ? left : lastAttemptsLeft;
-    const nodes = attemptStarsEl.children;
-
-    for (let i = 0; i < total; i++) {
-      const star = nodes[i];
-      const wasLit = i < prev;
-      const isLit = i < left;
-
-      star.classList.remove('star--falling', 'star--restored');
-
-      if (wasLit && !isLit) {
-        star.textContent = '✧';
-        star.classList.remove('star--active');
-        star.classList.add('star--used');
-        if (!prefersReducedMotion()) {
-          void star.offsetWidth;
-          star.classList.add('star--falling');
-        }
-      } else if (!wasLit && isLit) {
-        star.textContent = '✦';
-        star.classList.remove('star--used');
-        star.classList.add('star--active');
-        if (!prefersReducedMotion()) {
-          void star.offsetWidth;
-          star.classList.add('star--restored');
-        }
-      } else {
-        star.textContent = isLit ? '✦' : '✧';
-        star.classList.toggle('star--active', isLit);
-        star.classList.toggle('star--used', !isLit);
-      }
-    }
-
-    lastAttemptsLeft = left;
-  }
-
-  function startTypewriter(text) {
+  // ---- Typewriter with gentle simulated speak envelope ----
+  function startTypewriter(text, turnKind) {
     cancelTypewriter();
+    stopPreviewSpeak();
     const full = String(text || '');
     typewriterFullText = full;
     questionTextEl.classList.remove('question-text--thinking');
@@ -577,6 +680,11 @@
 
     if (!full || prefersReducedMotion()) {
       questionTextEl.textContent = full;
+      orb.setSpeak(0);
+      if (turnKind !== 'guess') {
+        orb.setState('waiting');
+      }
+      syncDebugUI();
       return;
     }
 
@@ -594,15 +702,25 @@
     questionTextEl.appendChild(revealedSpan);
     questionTextEl.appendChild(pendingSpan);
 
-    const stepMs = Math.min(22, Math.max(10, Math.floor(620 / full.length)));
+    const startMs = performance.now();
+    const stepMs = Math.min(26, Math.max(12, Math.floor(720 / full.length)));
+
     typewriterTimer = setInterval(() => {
       index += 1;
       if (index >= full.length) {
         finishTypewriter();
         return;
       }
+
       revealedSpan.textContent = full.slice(0, index);
       pendingSpan.textContent = full.slice(index);
+
+      // Gentle simulated voice envelope while text types out
+      const ch = full[index - 1] || ' ';
+      const isPauseChar = /[\s,.;:?!]/.test(ch);
+      const t = (performance.now() - startMs) / 1000;
+      const wave = 0.40 + 0.22 * Math.sin(t * 13.0) + 0.14 * Math.sin(t * 21.5 + 0.8);
+      orb.setSpeak(isPauseChar ? wave * 0.2 : Math.max(0.12, Math.min(0.78, wave)));
     }, stepMs);
   }
 
@@ -610,26 +728,31 @@
     pendingRevealTimer = null;
     pauseNextTurn = false;
     setWaiting(false);
+    stopPreviewSpeak();
 
+    activeTurnKind = msg.kind === 'guess' ? 'guess' : 'question';
     gameNoticeEl.textContent = '';
-    gameCategoryEl.textContent = currentCategory || '';
-    gameCandidatesEl.textContent =
-      typeof msg.candidatesLeft === 'number'
-        ? `${msg.candidatesLeft} ${msg.candidatesLeft === 1 ? 'word' : 'words'} left`
-        : '';
 
-    renderStars(msg.attemptsLeft, msg.maxAttempts);
-    ball.clearGoldBurst();
-    ball.setShudder(false);
-    ball.setShattered(false);
-    setBallState(expressionForTurn(msg), cracksForAttemptsLeft(msg.attemptsLeft));
+    if (gameStartCandidates === null && typeof msg.candidatesLeft === 'number') {
+      gameStartCandidates = msg.candidatesLeft;
+    }
 
-    turnBadgeEl.hidden = msg.kind !== 'guess';
-    startTypewriter(msg.text || '');
+    const focus = deriveFocus(msg.candidatesLeft, gameStartCandidates);
+    const strain = deriveStrain(msg.attemptsLeft);
+
+    setRingOpen(false);
+    renderAttemptRing(msg.attemptsLeft, msg.maxAttempts);
+    renderStatusLine(msg.candidatesLeft, msg.attemptsLeft, msg.maxAttempts);
+
+    orb.setFocus(focus);
+    orb.setStrain(strain);
+    orb.setState(activeTurnKind === 'guess' ? 'guessing' : 'asking');
+
     renderTileRow(msg.pattern, msg.hints);
     renderLetterStrip(msg.hints);
-
     showScreen('game');
+    startTypewriter(msg.text || '', activeTurnKind);
+    syncDebugUI();
   }
 
   function handleTurnMessage(msg) {
@@ -645,7 +768,7 @@
     }
   }
 
-  // ---- Result screen + Phase 3 Win & Lose animations ----
+  // ---- Result screen & orb end behaviours ----
   function completeResultAnimation() {
     if (!resultAnimActive) return;
 
@@ -653,25 +776,20 @@
       for (const card of resultWordTilesEl.querySelectorAll('.tile-card')) {
         card.classList.add('is-known');
       }
-    } else if (resultAnimKind === 'lost') {
-      if (!ball.isShattered()) {
-        ball.setShudder(false);
-        ball.setShattered(true);
-      }
     }
 
     clearResultTimers();
     resultSkipHintEl.hidden = true;
     resultActionsEl.hidden = false;
-    syncDebugHighlight();
+    syncDebugUI();
   }
 
   function startWinAnimation(word) {
     const cleanWord = String(word || '').trim().toUpperCase();
     resultWordTilesEl.innerHTML = '';
 
-    restoreIntactBall('triumph', 0);
-    ball.triggerGoldBurst();
+    setRingOpen(false);
+    orb.setState('win');
 
     const cards = [];
     if (cleanWord) {
@@ -682,7 +800,6 @@
           null,
           false
         );
-        // Set known face letter for staggered flip reveal
         const knownFace = card.querySelector('.tile-face--known');
         if (knownFace) knownFace.textContent = cleanWord[i];
         card.classList.remove('no-anim');
@@ -701,24 +818,19 @@
 
     if (prefersReducedMotion()) {
       for (const card of cards) card.classList.add('is-known');
-      scheduleResultTimer(completeResultAnimation, 450);
+      scheduleResultTimer(completeResultAnimation, 420);
       return;
     }
 
-    requestAnimationFrame(() => {
-      const center = ball.getActiveBallCenter();
-      particles.burstWin(center.x, center.y);
-    });
-
-    const staggerMs = 110;
-    const baseDelay = 240;
+    const staggerMs = 95;
+    const baseDelay = 480;
     cards.forEach((card, idx) => {
       scheduleResultTimer(() => {
         card.classList.add('is-known');
       }, baseDelay + idx * staggerMs);
     });
 
-    const totalMs = Math.max(1950, baseDelay + cards.length * staggerMs + 500);
+    const totalMs = Math.max(1650, baseDelay + cards.length * staggerMs + 420);
     scheduleResultTimer(completeResultAnimation, totalMs);
   }
 
@@ -726,43 +838,24 @@
     resultWordTilesEl.innerHTML = '';
     resultWordTilesEl.hidden = true;
 
-    ball.clearGoldBurst();
-    ball.setShattered(false);
-    setBallState('shocked', 4);
+    setRingOpen(true);
+    orb.setStrain(1);
+    orb.setState('lose');
 
     resultAnimActive = true;
     resultAnimKind = 'lost';
     resultActionsEl.hidden = true;
     resultSkipHintEl.hidden = false;
 
-    if (prefersReducedMotion()) {
-      scheduleResultTimer(() => {
-        ball.setShattered(true);
-      }, 280);
-      scheduleResultTimer(completeResultAnimation, 650);
-      return;
-    }
-
-    // Moment 1: Madame Orb looks shocked with spreading cracks & shudders before breaking
-    ball.setShudder(true);
-
-    // Moment 2: Glass shatters into SVG shards + sparks burst from ball center
-    scheduleResultTimer(() => {
-      ball.setShattered(true);
-      const center = ball.getActiveBallCenter();
-      particles.burstSparks(center.x, center.y);
-      syncDebugHighlight();
-    }, 650);
-
-    // Moment 3: Show result buttons (~2 s total)
-    scheduleResultTimer(completeResultAnimation, 2050);
+    const totalMs = prefersReducedMotion() ? 450 : 1350;
+    scheduleResultTimer(completeResultAnimation, totalMs);
   }
 
   function renderResult(msg) {
     cancelPendingReveal();
     cancelTypewriter();
     clearResultTimers();
-    particles.stop();
+    stopPreviewSpeak();
     setWaiting(false);
 
     resultWordTilesEl.hidden = true;
@@ -773,40 +866,40 @@
     btnPlayAgain.hidden = !currentCategory;
 
     if (msg.result === 'won') {
-      resultHeadingEl.textContent = 'Madame Orb Guessed It!';
-      resultDetailEl.textContent = `Found in ${msg.attemptsUsed} of ${msg.maxAttempts} attempts.`;
+      resultHeadingEl.textContent = 'Word found';
+      resultDetailEl.textContent = `${msg.attemptsUsed} of ${msg.maxAttempts} attempts`;
       showScreen('result');
       startWinAnimation(msg.word);
     } else if (msg.result === 'lost') {
       if (typeof msg.maxAttempts === 'number') {
-        renderStars(0, msg.maxAttempts);
+        renderAttemptRing(0, msg.maxAttempts);
       }
-      resultHeadingEl.textContent = 'You Stumped Madame Orb!';
-      resultDetailEl.textContent = `She used all ${msg.attemptsUsed} of ${msg.maxAttempts} attempts.`;
+      resultHeadingEl.textContent = 'Out of attempts';
+      resultDetailEl.textContent = `${msg.attemptsUsed} of ${msg.maxAttempts} attempts used`;
       showScreen('result');
       startLoseAnimation();
     } else if (msg.result === 'no_word_fits') {
-      ball.clearGoldBurst();
-      ball.setShudder(false);
-      ball.setShattered(false);
-      setBallState('confused');
-      resultHeadingEl.textContent = 'No Word Fits';
+      setRingOpen(false);
+      orb.setState('inconsistent');
+      resultHeadingEl.textContent = 'No matching word';
       resultDetailEl.textContent =
-        'No word in this category matches all of your answers. Did you answer something by mistake?';
+        'No word in this list matches all of your answers.';
       btnResultUndo.hidden = false;
       showScreen('result');
     } else {
-      resultHeadingEl.textContent = 'Game Over';
+      resultHeadingEl.textContent = 'Game over';
       resultDetailEl.textContent = '';
       showScreen('result');
     }
+
+    syncDebugUI();
   }
 
   function showEngineError(info) {
     cancelPendingReveal();
     cancelTypewriter();
     clearResultTimers();
-    particles.stop();
+    stopPreviewSpeak();
     setWaiting(false);
     errorTitleEl.textContent = (info && info.title) || 'Engine Error';
     errorMessageEl.textContent =
@@ -858,15 +951,14 @@
   window.orb.onEngineReady(() => {
     cancelPendingReveal();
     clearResultTimers();
-    particles.stop();
     setWaiting(false);
     if (currentScreen === 'error') {
       showScreen('menu');
     }
   });
 
-  // Clicking question panel finishes typewriter
-  questionPanelEl.addEventListener('click', finishTypewriter);
+  // Clicking question area finishes typewriter
+  questionAreaEl.addEventListener('click', finishTypewriter);
 
   // Clicking anywhere on Result screen during animation skips ahead
   SCREENS.result.addEventListener('click', () => {
@@ -877,7 +969,7 @@
 
   // Menu actions
   btnPlay.addEventListener('click', () => {
-    categoryListEl.innerHTML = '<p class="panel-body">Summoning categories...</p>';
+    categoryListEl.innerHTML = '<p class="panel-body">Loading categories...</p>';
     showScreen('categories');
     sendCommand({ cmd: 'list_categories' });
   });
@@ -918,11 +1010,13 @@
     cancelPendingReveal();
     cancelTypewriter();
     clearResultTimers();
-    particles.stop();
+    stopPreviewSpeak();
     resetTileHistory();
     setWaiting(false);
-    lastAttemptsLeft = null;
-    starMaxCount = 0;
+    gameStartCandidates = null;
+    ringSegmentCount = 0;
+    ringSegments = [];
+    ringGroup.innerHTML = '';
     gameNoticeEl.textContent = '';
     showScreen('menu');
   }
@@ -951,7 +1045,7 @@
     window.orb.restart();
   });
 
-  // ---- Hidden dev preview panel (F2 or Ctrl+Shift+D) ----
+  // ---- Dev preview panel (F2 or Ctrl+Shift+D; dev builds only) ----
   const FAKE_TURNS = [
     {
       label: 'Mixed (none)',
@@ -1010,7 +1104,10 @@
           fromStart: ['B', null, 'N', null, 'N', null],
           fromEnd: ['B', null, 'N', null, 'N', null],
           alwaysLetters: ['B', 'N'],
-          neverLetters: ['C', 'D', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z'],
+          neverLetters: [
+            'C', 'D', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'O', 'P',
+            'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
+          ],
         },
       },
     },
@@ -1029,80 +1126,97 @@
     },
   ];
 
-  function syncDebugHighlight() {
-    if (!debugPanelEl || debugPanelEl.hidden) return;
-    const expr = ball.getExpression();
-    const cracks = String(ball.getCracks());
-    for (const btn of debugExpressionsEl.querySelectorAll('button')) {
-      btn.classList.toggle('is-active', btn.dataset.expr === expr);
+  function syncDebugUI() {
+    if (!devPanelAllowed || !debugPanelEl || debugPanelEl.hidden) return;
+    const activeState = orb.getState();
+    for (const btn of debugStatesEl.querySelectorAll('button')) {
+      btn.classList.toggle('is-active', btn.dataset.state === activeState);
     }
-    for (const btn of debugCracksEl.querySelectorAll('button')) {
-      btn.classList.toggle('is-active', btn.dataset.crack === cracks);
+
+    const vals = orb.getValues();
+    for (const key of ['focus', 'energy', 'speak', 'strain']) {
+      const ctrl = debugSliders[key];
+      if (!ctrl || !ctrl.input || !ctrl.val) continue;
+      if (document.activeElement !== ctrl.input) {
+        ctrl.input.value = vals[key].toFixed(2);
+      }
+      ctrl.val.textContent = vals[key].toFixed(2);
     }
   }
 
+  function startPreviewSpeakEnvelope() {
+    stopPreviewSpeak();
+    if (prefersReducedMotion()) return;
+    const startMs = performance.now();
+    previewSpeakTimer = setInterval(() => {
+      const elapsed = (performance.now() - startMs) / 1000;
+      if (elapsed >= 1.8 || orb.getState() !== 'asking') {
+        stopPreviewSpeak();
+        orb.setSpeak(0);
+        syncDebugUI();
+        return;
+      }
+      const env = Math.sin((elapsed / 1.8) * Math.PI);
+      const wave = (0.36 + 0.34 * Math.sin(elapsed * 13.0) + 0.16 * Math.sin(elapsed * 21.0)) * env;
+      orb.setSpeak(Math.max(0, Math.min(0.85, wave)));
+      syncDebugUI();
+    }, 30);
+  }
+
+  function applyDebugState(name) {
+    stopPreviewSpeak();
+    setRingOpen(name === 'lose');
+    orb.setState(name);
+    if (name === 'asking') {
+      startPreviewSpeakEnvelope();
+    }
+    syncDebugUI();
+  }
+
   function buildDebugPanel() {
-    for (const name of ball.EXPRESSIONS) {
+    for (const name of orb.STATES) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'debug-btn';
-      btn.dataset.expr = name;
+      btn.dataset.state = name;
       btn.textContent = name;
-      btn.addEventListener('click', () => {
-        ball.setShattered(false);
-        setBallState(name);
-      });
-      debugExpressionsEl.appendChild(btn);
+      btn.addEventListener('click', () => applyDebugState(name));
+      debugStatesEl.appendChild(btn);
     }
 
-    for (let level = 0; level <= 4; level++) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'debug-btn';
-      btn.dataset.crack = String(level);
-      btn.textContent = String(level);
-      btn.addEventListener('click', () => {
-        ball.setShattered(false);
-        setBallState(null, level);
+    const setters = {
+      focus: (v) => orb.setFocus(v),
+      energy: (v) => orb.setEnergy(v),
+      speak: (v) => {
+        stopPreviewSpeak();
+        orb.setSpeak(v);
+      },
+      strain: (v) => orb.setStrain(v),
+    };
+
+    for (const key of ['focus', 'energy', 'speak', 'strain']) {
+      const ctrl = debugSliders[key];
+      ctrl.input.addEventListener('input', () => {
+        const num = Number(ctrl.input.value);
+        setters[key](num);
+        ctrl.val.textContent = num.toFixed(2);
       });
-      debugCracksEl.appendChild(btn);
     }
 
     debugCycleBtn.addEventListener('click', () => {
-      ball.setShattered(false);
-      const idx = ball.EXPRESSIONS.indexOf(ball.getExpression());
-      const next = ball.EXPRESSIONS[(idx + 1) % ball.EXPRESSIONS.length];
-      setBallState(next);
+      const idx = orb.STATES.indexOf(orb.getState());
+      const next = orb.STATES[(idx + 1) % orb.STATES.length];
+      applyDebugState(next);
     });
 
-    debugPlayWinBtn.addEventListener('click', () => {
-      if (!currentCategory) currentCategory = 'Fruits';
-      renderResult({
-        type: 'end',
-        result: 'won',
-        attemptsUsed: 5,
-        maxAttempts: 9,
-        word: 'banana',
-      });
-    });
-
-    debugPlayLoseBtn.addEventListener('click', () => {
-      if (!currentCategory) currentCategory = 'Fruits';
-      renderResult({
-        type: 'end',
-        result: 'lost',
-        attemptsUsed: 9,
-        maxAttempts: 9,
-      });
-    });
-
-    debugResetBallBtn.addEventListener('click', () => {
+    debugResetBtn.addEventListener('click', () => {
+      stopPreviewSpeak();
       clearResultTimers();
-      particles.stop();
-      ball.reset();
+      setRingOpen(false);
+      orb.reset();
       resultSkipHintEl.hidden = true;
       resultActionsEl.hidden = false;
-      syncDebugHighlight();
+      syncDebugUI();
     });
 
     for (const sample of FAKE_TURNS) {
@@ -1113,8 +1227,9 @@
       btn.addEventListener('click', () => {
         cancelPendingReveal();
         clearResultTimers();
-        particles.stop();
+        stopPreviewSpeak();
         if (!currentCategory) currentCategory = 'Preview';
+        if (gameStartCandidates === null) gameStartCandidates = 65;
         revealTurn(sample.payload);
       });
       debugTurnsEl.appendChild(btn);
@@ -1126,18 +1241,21 @@
   }
 
   function toggleDebugPanel() {
+    if (!devPanelAllowed || !debugPanelEl) return;
     debugPanelEl.hidden = !debugPanelEl.hidden;
-    if (!debugPanelEl.hidden) syncDebugHighlight();
+    if (!debugPanelEl.hidden) syncDebugUI();
   }
 
   buildLetterStrip();
   buildDebugPanel();
+  applyStatusLineVisibility();
 
   // Keyboard shortcuts
   document.addEventListener('keydown', (event) => {
     if (
-      event.key === 'F2' ||
-      (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'd')
+      devPanelAllowed &&
+      (event.key === 'F2' ||
+        (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'd'))
     ) {
       event.preventDefault();
       toggleDebugPanel();
@@ -1163,6 +1281,9 @@
       } else if (key === 'u') {
         event.preventDefault();
         doUndo();
+      } else if (key === 'i') {
+        event.preventDefault();
+        toggleStatusLine();
       } else if (event.key === 'Escape') {
         event.preventDefault();
         backToMenu();
@@ -1176,7 +1297,18 @@
     }
   });
 
-  restoreIntactBall('curious', 0);
+  // Initial mount on Menu screen
+  showScreen('menu');
+
+  // Check whether packaged (F2 dev panel is only enabled when not packaged)
+  if (typeof window.orb.isPackaged === 'function') {
+    window.orb.isPackaged().then((packaged) => {
+      devPanelAllowed = !packaged;
+      if (packaged && debugPanelEl) {
+        debugPanelEl.remove();
+      }
+    });
+  }
 
   window.orb.checkEngine().then((status) => {
     if (status && status.status === 'error') {
