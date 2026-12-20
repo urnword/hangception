@@ -87,3 +87,4 @@ Testing/
 # Node / Electron
 node_modules/
 app/dist/
+app/resources/engine/

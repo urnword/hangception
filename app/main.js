@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, screen } = require('electron');
 
 const APP_NAME = 'Hangception';
 const MIN_WINDOW_WIDTH = 960;
@@ -15,11 +15,9 @@ const IS_WIN = process.platform === 'win32';
 const ENGINE_EXE = IS_WIN ? 'game.exe' : 'game';
 const ALT_ENGINE_EXE = IS_WIN ? 'engine.exe' : 'engine';
 
-// Single config constant for engine binary and data directory paths.
-// Packaging (Phase 5) only needs to update this config to read from process.resourcesPath.
-const ENGINE_CONFIG = {
-  // Primary dev path from DESIGN.md (/engine/build), followed by fallbacks for the
-  // current repo-root layout (/build or repo root) and MSVC multi-config folders.
+// Dev-mode search paths (used when !app.isPackaged).
+// Packaged builds always resolve from path.join(process.resourcesPath, 'engine').
+const DEV_ENGINE_CONFIG = {
   binaryCandidates: [
     path.resolve(__dirname, '..', 'engine', 'build', ENGINE_EXE),
     path.resolve(__dirname, '..', 'engine', 'build', 'Release', ENGINE_EXE),
@@ -29,12 +27,22 @@ const ENGINE_CONFIG = {
     path.resolve(__dirname, '..', 'build', 'Release', ENGINE_EXE),
     path.resolve(__dirname, '..', 'build', 'Debug', ENGINE_EXE),
     path.resolve(__dirname, '..', ENGINE_EXE),
+    path.resolve(__dirname, 'resources', 'engine', ENGINE_EXE),
   ],
   dataDirCandidates: [
     path.resolve(__dirname, '..', 'engine', 'data'),
     path.resolve(__dirname, '..', 'data'),
+    path.resolve(__dirname, 'resources', 'engine', 'data'),
   ],
 };
+
+// Enforce a single running instance before spawning the engine or creating any window.
+app.setName(APP_NAME);
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+  process.exit(0);
+}
 
 let mainWindow = null;
 let engineProc = null;
@@ -162,6 +170,27 @@ function firstExistingDir(candidates) {
   return null;
 }
 
+function resolveEnginePaths() {
+  if (app.isPackaged) {
+    const engineDir = path.join(process.resourcesPath, 'engine');
+    const expectedBinary = path.join(engineDir, ENGINE_EXE);
+    const expectedDataDir = path.join(engineDir, 'data');
+    return {
+      expectedBinary,
+      binaryCandidates: [expectedBinary, path.join(engineDir, ALT_ENGINE_EXE)],
+      dataDirCandidates: [expectedDataDir],
+      expectedDataDir,
+    };
+  }
+
+  return {
+    expectedBinary: DEV_ENGINE_CONFIG.binaryCandidates[0],
+    binaryCandidates: DEV_ENGINE_CONFIG.binaryCandidates,
+    dataDirCandidates: DEV_ENGINE_CONFIG.dataDirCandidates,
+    expectedDataDir: DEV_ENGINE_CONFIG.dataDirCandidates[0],
+  };
+}
+
 function sendToRenderer(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents) {
     mainWindow.webContents.send(channel, payload);
@@ -174,11 +203,27 @@ function reportEngineError(title, message, detail) {
   sendToRenderer('engine:error', errInfo);
 }
 
-function stopEngine() {
+function killProcNow(proc) {
+  if (!proc) return;
+  try {
+    if (proc.exitCode === null && proc.signalCode === null) {
+      proc.kill(IS_WIN ? undefined : 'SIGKILL');
+    }
+  } catch (_) {
+    // ignore if already exited
+  }
+}
+
+function stopEngine(immediate) {
   if (!engineProc) return;
   const proc = engineProc;
   engineProc = null;
   proc._intentionalStop = true;
+
+  if (immediate) {
+    killProcNow(proc);
+    return;
+  }
 
   try {
     if (proc.stdin && !proc.stdin.destroyed && proc.stdin.writable) {
@@ -190,31 +235,30 @@ function stopEngine() {
   }
 
   const timer = setTimeout(() => {
-    try {
-      if (proc.exitCode === null && proc.signalCode === null) {
-        proc.kill();
-      }
-    } catch (_) {
-      // ignore if already exited
-    }
-  }, 500);
+    killProcNow(proc);
+  }, 400);
   if (typeof timer.unref === 'function') timer.unref();
 }
 
 function startEngine() {
-  stopEngine();
+  stopEngine(false);
 
-  const binaryPath = firstExistingFile(ENGINE_CONFIG.binaryCandidates);
+  const resolved = resolveEnginePaths();
+  const binaryPath = firstExistingFile(resolved.binaryCandidates);
   if (!binaryPath) {
+    const msg = app.isPackaged
+      ? `The bundled game engine was not found at:\n${resolved.expectedBinary}`
+      : 'Could not find the C++ game engine binary. Build the engine first, then click Restart.';
     reportEngineError(
       'Engine Binary Not Found',
-      'Could not find the C++ game engine binary. Build the engine first, then click Restart.',
-      `Looked in:\n${ENGINE_CONFIG.binaryCandidates.join('\n')}`
+      msg,
+      `Expected path:\n${resolved.expectedBinary}\n\nLooked in:\n${resolved.binaryCandidates.join('\n')}`
     );
     return;
   }
 
-  const dataDir = firstExistingDir(ENGINE_CONFIG.dataDirCandidates);
+  const dataDir = firstExistingDir(resolved.dataDirCandidates) ||
+    (app.isPackaged ? resolved.expectedDataDir : null);
   const args = ['--json'];
   if (dataDir) {
     args.push('--data-dir', dataDir);
@@ -229,7 +273,7 @@ function startEngine() {
   } catch (err) {
     reportEngineError(
       'Failed to Start Engine',
-      'The game engine could not be launched.',
+      `Could not launch the game engine at:\n${binaryPath}`,
       String(err && err.message ? err.message : err)
     );
     return;
@@ -286,7 +330,7 @@ function startEngine() {
     engineProc = null;
     reportEngineError(
       'Failed to Start Engine',
-      'The game engine failed to start.',
+      `Could not start the game engine at:\n${binaryPath}`,
       String(err && err.message ? err.message : err)
     );
   });
@@ -298,8 +342,8 @@ function startEngine() {
 
     const reason = signal ? `signal ${signal}` : `exit code ${code}`;
     const detail = stderrChunks.trim()
-      ? `Process exited (${reason}).\n${stderrChunks.trim()}`
-      : `Process exited unexpectedly (${reason}).`;
+      ? `Binary: ${binaryPath}\nProcess exited (${reason}).\n${stderrChunks.trim()}`
+      : `Binary: ${binaryPath}\nProcess exited unexpectedly (${reason}).`;
     reportEngineError(
       'Engine Disconnected',
       'The game engine stopped unexpectedly. Click Restart to try again.',
@@ -319,6 +363,7 @@ function createWindow() {
     y: saved.y,
   };
 
+  const iconPath = path.join(__dirname, 'assets', 'icons', IS_WIN ? 'icon.ico' : 'icon.png');
   const windowOpts = {
     width: saved.width,
     height: saved.height,
@@ -332,8 +377,13 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      devTools: !app.isPackaged,
     },
   };
+
+  if (fs.existsSync(iconPath)) {
+    windowOpts.icon = iconPath;
+  }
 
   if (typeof saved.x === 'number' && typeof saved.y === 'number') {
     windowOpts.x = saved.x;
@@ -349,12 +399,31 @@ function createWindow() {
   }
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (input.type === 'keyDown' && input.key === 'F11') {
+    if (input.type !== 'keyDown') return;
+
+    if (input.key === 'F11') {
       event.preventDefault();
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.setFullScreen(!mainWindow.isFullScreen());
       }
+      return;
     }
+
+    // Block DevTools shortcuts in packaged builds
+    if (app.isPackaged) {
+      const lower = String(input.key || '').toLowerCase();
+      const isDevToolsShortcut =
+        input.key === 'F12' ||
+        ((input.control || input.meta) && input.shift && (lower === 'i' || lower === 'j')) ||
+        (input.meta && input.alt && (lower === 'i' || lower === 'j'));
+      if (isDevToolsShortcut) {
+        event.preventDefault();
+      }
+    }
+  });
+
+  mainWindow.webContents.on('render-process-gone', () => {
+    stopEngine(true);
   });
 
   const trackBounds = () => {
@@ -459,11 +528,10 @@ ipcMain.on('engine:restart', () => {
 
 ipcMain.on('app:exit', () => {
   isQuitting = true;
-  stopEngine();
+  stopEngine(false);
   app.quit();
 });
 
-app.setName(APP_NAME);
 if (typeof app.setAboutPanelOptions === 'function') {
   app.setAboutPanelOptions({
     applicationName: APP_NAME,
@@ -472,7 +540,18 @@ if (typeof app.setAboutPanelOptions === 'function') {
   });
 }
 
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
 app.whenReady().then(() => {
+  if (app.isPackaged) {
+    Menu.setApplicationMenu(null);
+  }
+
   startEngine();
   createWindow();
 
@@ -485,11 +564,46 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  stopEngine();
+  stopEngine(false);
+});
+
+app.on('will-quit', () => {
+  isQuitting = true;
+  stopEngine(true);
 });
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
+    isQuitting = true;
+    stopEngine(false);
     app.quit();
   }
+});
+
+// Ensure child engine process is terminated even on signals or uncaught crashes
+process.on('exit', () => {
+  stopEngine(true);
+});
+
+process.on('SIGINT', () => {
+  isQuitting = true;
+  stopEngine(true);
+  app.quit();
+});
+
+process.on('SIGTERM', () => {
+  isQuitting = true;
+  stopEngine(true);
+  app.quit();
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[main] Uncaught exception:', err);
+  isQuitting = true;
+  stopEngine(true);
+  process.exit(1);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[main] Unhandled rejection:', reason);
 });
