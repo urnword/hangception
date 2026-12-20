@@ -9,6 +9,9 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Full-viewport canvas layer for win confetti / gold burst and lose sparks -->
+  <canvas id="fx-canvas" class="fx-canvas" aria-hidden="true"></canvas>
+
   <main class="parlor">
     <!-- SCREEN 1: MAIN MENU -->
     <section id="screen-menu" class="screen active" aria-label="Main Menu">
@@ -54,7 +57,17 @@
         <p id="question-text" class="question-text" aria-live="polite"></p>
       </div>
 
-      <div id="tile-row" class="tile-row" aria-label="Word pattern" hidden></div>
+      <!-- Word tile row + optional length badge (hidden cleanly if neither pattern nor hints usable) -->
+      <div id="tile-area" class="tile-area" hidden>
+        <span id="length-badge" class="length-badge" hidden></span>
+        <div id="tile-row" class="tile-row" aria-label="Word pattern"></div>
+      </div>
+
+      <!-- Display-only A-Z letter strip (hidden when hints are absent/null) -->
+      <div id="letter-strip-wrap" class="letter-strip-wrap" hidden>
+        <div id="letter-strip" class="letter-strip" aria-hidden="true"></div>
+        <p id="letter-strip-summary" class="sr-only"></p>
+      </div>
 
       <p id="game-notice" class="game-notice" role="status" aria-live="polite"></p>
 
@@ -80,10 +93,11 @@
 
       <div class="panel result-panel">
         <h2 id="result-heading" class="screen-heading"></h2>
-        <div id="result-word" class="result-word" hidden></div>
+        <div id="result-word-tiles" class="tile-row tile-row--result" aria-label="Revealed word" hidden></div>
         <p id="result-detail" class="result-detail"></p>
+        <p id="result-skip-hint" class="result-skip-hint" hidden>Click or press Enter to continue</p>
 
-        <div class="result-actions">
+        <div id="result-actions" class="result-actions">
           <button id="btn-result-undo" class="btn" type="button" hidden>Undo last answer</button>
           <button id="btn-play-again" class="btn btn--primary" type="button">Play again (same category)</button>
           <button id="btn-result-menu" class="btn btn--subtle" type="button">Main menu</button>
@@ -129,20 +143,37 @@
     </section>
   </main>
 
-  <!-- Hidden dev preview panel for expressions & cracks (toggle with F2 or Ctrl+Shift+D) -->
-  <aside id="debug-panel" class="debug-panel" aria-label="Expression Preview" hidden>
+  <!-- Hidden dev preview panel (toggle with F2 or Ctrl+Shift+D) -->
+  <aside id="debug-panel" class="debug-panel" aria-label="Dev Preview" hidden>
     <div class="debug-panel__header">
-      <span class="debug-panel__title">Expression Preview</span>
+      <span class="debug-panel__title">Dev Preview</span>
       <button id="debug-cycle" class="debug-btn debug-btn--accent" type="button">Next</button>
       <button id="debug-close" class="debug-btn" type="button" aria-label="Close preview">×</button>
     </div>
+
     <div id="debug-expressions" class="debug-panel__grid"></div>
+
     <div class="debug-panel__row">
       <span class="debug-panel__label">Cracks:</span>
       <div id="debug-cracks" class="debug-panel__cracks"></div>
     </div>
+
+    <div class="debug-panel__section">
+      <span class="debug-panel__label">Result animations:</span>
+      <div class="debug-panel__grid">
+        <button id="debug-play-win" class="debug-btn" type="button">Play win animation</button>
+        <button id="debug-play-lose" class="debug-btn" type="button">Play lose animation</button>
+      </div>
+      <button id="debug-reset-ball" class="debug-btn debug-btn--full" type="button">Reset ball</button>
+    </div>
+
+    <div class="debug-panel__section">
+      <span class="debug-panel__label">Sample turns (tiles &amp; A-Z):</span>
+      <div id="debug-turns" class="debug-panel__grid"></div>
+    </div>
   </aside>
 
+  <script src="particles.js"></script>
   <script src="ball.js"></script>
   <script src="app.js"></script>
 </body>

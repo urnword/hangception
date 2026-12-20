@@ -189,11 +189,25 @@ Expression changes are smooth (cross-fade or morph), never a hard swap.
 
 ---
 
-## 8. Tile row
+## 8. Tile row and A-Z letter strip
 
-A Wordle-style row of tiles showing `pattern`. Known letters show in gold tiles; unknown tiles are
-dark with a faint `?`. When a tile becomes known it flips over with a short animation. If
-`pattern` is `null`, hide the row.
+- **Tile row:** Wordle-style row of 3D-flipping tiles (~400 ms `rotateX`), driven strictly by
+  `pattern` and the optional `hints` object from each `turn` message:
+  - When `pattern` is non-null, each slot renders as a gold tile for known letters or a dark tile
+    with a faint `?` for `_`.
+  - When `pattern` is `null` and `hints` is present, a length badge (`"5-9 letters"` or
+    `"6 letters"`) appears above trimmed start tiles (`fromStart`), a `"..."` separator when
+    `minLength != maxLength`, and trimmed end tiles (`fromEnd`). If no positional letters are
+    known yet, the length badge is shown with faint `?` placeholder tiles.
+  - When neither `pattern` nor `hints` is usable, the tile area hides cleanly without leaving a
+    layout gap.
+  - Only tiles whose state changed animate (flipping to gold when known, and flipping back on
+    Undo). Under `prefers-reduced-motion`, flips degrade to simple opacity fades.
+- **A-Z letter strip:** 26 display-only keys (2 rows of 13, non-interactive and non-focusable)
+  below the tile row, hidden when `hints` is `null` or absent. `alwaysLetters` highlight in gold,
+  `neverLetters` dim with strikethrough, and other letters stay neutral, transitioning smoothly
+  and reversing on Undo. The visual grid is `aria-hidden="true"` with a screen-reader-only summary
+  (e.g. `"Known letters: A, E. Ruled out: Q, Z."`).
 
 ---
 

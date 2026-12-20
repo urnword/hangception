@@ -17,6 +17,8 @@
 
   let currentExpression = 'curious';
   let currentCracks = 0;
+  let currentShattered = false;
+  let currentShudder = false;
   let instanceCounter = 0;
   const instances = [];
 
@@ -33,7 +35,9 @@
       <svg class="crystal-ball" viewBox="0 0 260 275" role="img"
            aria-label="Madame Orb crystal ball"
            data-expression="${currentExpression}"
-           data-cracks="${currentCracks}">
+           data-cracks="${currentCracks}"
+           data-shattered="${currentShattered ? 'true' : 'false'}"
+           data-shudder="${currentShudder ? 'true' : 'false'}">
         <defs>
           <clipPath id="${clipId}">
             <circle cx="130" cy="114" r="79" />
@@ -85,6 +89,10 @@
           <circle class="orb-aura__layer orb-aura__gold" cx="130" cy="114" r="114" fill="url(#${auraGoldId})" />
           <circle class="orb-aura__layer orb-aura__nervous" cx="130" cy="114" r="112" fill="url(#${auraNervousId})" />
         </g>
+
+        <!-- Gold burst ring for win triumph -->
+        <circle class="orb-gold-burst" cx="130" cy="114" r="84" fill="none"
+                stroke="#f2c14e" stroke-width="6" />
 
         <!-- Layer 2: Gold stand back cradle -->
         <g class="orb-stand-back">
@@ -265,6 +273,30 @@
           </g>
         </g>
 
+        <!-- Layer 3b: Glass shatter shards (fly outward on lose animation) -->
+        <g class="orb-shards" pointer-events="none">
+          <polygon class="orb-shard orb-shard--1" points="130,32 168,46 146,88 118,74"
+                   fill="url(#${glassId})" stroke="#fff3d6" stroke-opacity="0.7" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--2" points="168,46 206,82 174,114 146,88"
+                   fill="url(#${glassId})" stroke="#7be0d6" stroke-opacity="0.75" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--3" points="206,82 210,136 168,144 174,114"
+                   fill="url(#${glassId})" stroke="#fff3d6" stroke-opacity="0.65" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--4" points="210,136 176,184 142,162 168,144"
+                   fill="url(#${glassId})" stroke="#7be0d6" stroke-opacity="0.7" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--5" points="176,184 126,196 118,154 142,162"
+                   fill="url(#${glassId})" stroke="#f2c14e" stroke-opacity="0.65" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--6" points="126,196 76,178 96,144 118,154"
+                   fill="url(#${glassId})" stroke="#fff3d6" stroke-opacity="0.65" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--7" points="76,178 48,128 88,118 96,144"
+                   fill="url(#${glassId})" stroke="#7be0d6" stroke-opacity="0.75" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--8" points="48,128 66,68 102,88 88,118"
+                   fill="url(#${glassId})" stroke="#fff3d6" stroke-opacity="0.7" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--9" points="66,68 130,32 118,74 102,88"
+                   fill="url(#${glassId})" stroke="#7be0d6" stroke-opacity="0.75" stroke-width="1.4" />
+          <polygon class="orb-shard orb-shard--10" points="102,88 146,88 168,144 118,154 88,118"
+                   fill="url(#${glassId})" stroke="#fff3d6" stroke-opacity="0.7" stroke-width="1.4" />
+        </g>
+
         <!-- Layer 4: Ornate gold pedestal stand -->
         <g class="orb-stand-front">
           <path d="M72 188 Q130 212, 188 188 Q182 208, 162 216 L98 216 Q78 208, 72 188 Z"
@@ -290,6 +322,8 @@
     if (svg) {
       svg.setAttribute('data-expression', currentExpression);
       svg.setAttribute('data-cracks', String(currentCracks));
+      svg.setAttribute('data-shattered', currentShattered ? 'true' : 'false');
+      svg.setAttribute('data-shudder', currentShudder ? 'true' : 'false');
       instances.push(svg);
     }
     return svg;
@@ -331,6 +365,62 @@
     return currentCracks;
   }
 
+  function setShudder(active) {
+    currentShudder = Boolean(active);
+    for (const svg of instances) {
+      svg.setAttribute('data-shudder', currentShudder ? 'true' : 'false');
+    }
+  }
+
+  function setShattered(shattered) {
+    currentShattered = Boolean(shattered);
+    if (currentShattered) currentShudder = false;
+    for (const svg of instances) {
+      svg.setAttribute('data-shudder', currentShudder ? 'true' : 'false');
+      svg.setAttribute('data-shattered', currentShattered ? 'true' : 'false');
+    }
+  }
+
+  function isShattered() {
+    return currentShattered;
+  }
+
+  function triggerGoldBurst() {
+    for (const svg of instances) {
+      svg.classList.remove('is-gold-burst');
+      void svg.getBoundingClientRect();
+      svg.classList.add('is-gold-burst');
+    }
+  }
+
+  function clearGoldBurst() {
+    for (const svg of instances) {
+      svg.classList.remove('is-gold-burst');
+    }
+  }
+
+  function reset() {
+    clearGoldBurst();
+    setShudder(false);
+    setShattered(false);
+    setCracks(0);
+    setExpression('curious');
+  }
+
+  function getActiveBallCenter() {
+    const activeSvg = document.querySelector('.screen.active svg.crystal-ball');
+    if (activeSvg) {
+      const rect = activeSvg.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return {
+          x: rect.left + rect.width * 0.5,
+          y: rect.top + rect.height * 0.42,
+        };
+      }
+    }
+    return { x: window.innerWidth * 0.5, y: window.innerHeight * 0.36 };
+  }
+
   window.MadameBall = {
     EXPRESSIONS,
     mount,
@@ -339,6 +429,13 @@
     getExpression,
     setCracks,
     getCracks,
+    setShudder,
+    setShattered,
+    isShattered,
+    triggerGoldBurst,
+    clearGoldBurst,
+    reset,
+    getActiveBallCenter,
   };
 
   window.setExpression = setExpression;

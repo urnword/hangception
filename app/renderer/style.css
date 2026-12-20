@@ -61,12 +61,36 @@ body {
   overflow: hidden;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Full-viewport particle canvas */
+.fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 30;
+}
+
 .parlor {
+  position: relative;
+  z-index: 1;
   height: 100%;
   width: 100%;
   max-width: 920px;
   margin: 0 auto;
-  padding: 20px 28px;
+  padding: 16px 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -80,7 +104,7 @@ body {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 14px;
+  gap: 11px;
 }
 
 .screen.active {
@@ -113,13 +137,13 @@ body {
 }
 
 .screen-hint {
-  margin: -6px 0 8px;
+  margin: -4px 0 8px;
   font-size: 1rem;
   color: rgba(255, 243, 214, 0.8);
 }
 
 /* ================================================================
-   CRYSTAL BALL — layered SVG, gentle bob, glow pulse, expressions, cracks
+   CRYSTAL BALL — layered SVG, gentle bob, glow pulse, expressions, cracks, shatter
    ================================================================ */
 
 .ball-wrap {
@@ -129,25 +153,24 @@ body {
 }
 
 .ball-wrap--menu .crystal-ball {
-  width: 214px;
-  height: 226px;
+  width: 210px;
+  height: 222px;
 }
 
 .ball-wrap--game .crystal-ball {
-  width: 196px;
-  height: 207px;
+  width: 168px;
+  height: 178px;
 }
 
 .ball-wrap--result .crystal-ball {
-  width: 170px;
-  height: 180px;
+  width: 172px;
+  height: 182px;
 }
 
 .crystal-ball {
   overflow: visible;
 }
 
-/* Continuous gentle bobbing & slow glow pulse */
 @keyframes orb-bob {
   0%, 100% {
     transform: translateY(0px);
@@ -260,8 +283,31 @@ body {
   }
 }
 
+@keyframes orb-shudder {
+  0%, 100% { transform: translate(0, 0); }
+  18% { transform: translate(-4px, 1px); }
+  36% { transform: translate(4px, -2px); }
+  54% { transform: translate(-3px, -1px); }
+  72% { transform: translate(3px, 2px); }
+  90% { transform: translate(-2px, 0); }
+}
+
+@keyframes orb-gold-burst-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.95;
+    stroke-width: 10;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+    stroke-width: 1;
+  }
+}
+
 .orb-bob {
   animation: orb-bob 4.2s ease-in-out infinite;
+  transition: opacity 150ms ease;
   will-change: transform;
 }
 
@@ -270,9 +316,14 @@ body {
   transition: transform var(--ease-state);
 }
 
+.crystal-ball[data-shudder="true"] .orb-pulse-shell {
+  animation: orb-shudder 220ms linear infinite;
+}
+
 .orb-aura {
   transform-origin: 130px 114px;
   animation: orb-glow-pulse 4.8s ease-in-out infinite;
+  transition: opacity 320ms ease;
 }
 
 .orb-aura__layer {
@@ -286,6 +337,17 @@ body {
 .orb-aura__gold,
 .orb-aura__nervous {
   opacity: 0;
+}
+
+/* Gold burst ring (win) */
+.orb-gold-burst {
+  transform-origin: 130px 114px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.crystal-ball.is-gold-burst .orb-gold-burst {
+  animation: orb-gold-burst-ring 950ms ease-out forwards;
 }
 
 /* Inner glass color tints */
@@ -318,7 +380,7 @@ body {
   animation: orb-fog-drift-a 9s ease-in-out infinite reverse;
 }
 
-/* Face layered transitions (smooth 240-340ms, never a hard swap) */
+/* Face layered transitions */
 .brow--left {
   transform-origin: 99px 84px;
   transition: transform 300ms ease, opacity 260ms ease;
@@ -379,8 +441,6 @@ body {
 }
 
 /* ---- Expression state mappings (Section 7) ---- */
-
-/* 1. curious: wide eyes, teal glow */
 .crystal-ball[data-expression="curious"] .eye--left,
 .crystal-ball[data-expression="curious"] .eye--right {
   transform: scale(1.08);
@@ -399,7 +459,6 @@ body {
   transform: scale(1);
 }
 
-/* 2. thinking: fog swirls, eyes glance sideways */
 .crystal-ball[data-expression="thinking"] .orb-fog {
   animation: orb-fog-swirl 5.5s linear infinite;
 }
@@ -421,7 +480,6 @@ body {
   transform: scale(1);
 }
 
-/* 3. confident: smirk, raised brow, gold-tinted glow */
 .crystal-ball[data-expression="confident"] .orb-aura__teal {
   opacity: 0.35;
 }
@@ -459,7 +517,6 @@ body {
   transform: scale(1);
 }
 
-/* 4. nervous: sweat drop, flickering glow, worried brows */
 .crystal-ball[data-expression="nervous"] .orb-aura {
   animation: orb-nervous-flicker 1.35s ease-in-out infinite;
 }
@@ -501,7 +558,6 @@ body {
   animation: orb-sweat-fall 2s ease-in infinite;
 }
 
-/* 5. guessing: ball pulses, eyes narrow */
 .crystal-ball[data-expression="guessing"] .orb-pulse-shell {
   animation: orb-guess-pulse 1.15s ease-in-out infinite;
 }
@@ -536,7 +592,6 @@ body {
   transform: scale(1);
 }
 
-/* 6. triumph: happy eyes, radiant gold glow */
 .crystal-ball[data-expression="triumph"] .orb-aura__teal {
   opacity: 0.2;
 }
@@ -574,7 +629,6 @@ body {
   transform: scale(1);
 }
 
-/* 7. shocked: wide eyes, startled mouth, cracks spread */
 .crystal-ball[data-expression="shocked"] .orb-aura__teal {
   opacity: 0.25;
 }
@@ -609,7 +663,6 @@ body {
   transform: scale(1);
 }
 
-/* 8. confused: spiral eyes, crooked brows */
 .crystal-ball[data-expression="confused"] .eyes-set--normal {
   opacity: 0;
 }
@@ -639,7 +692,7 @@ body {
   transform: scale(1);
 }
 
-/* ---- Hairline cracks (smoothly appear when attemptsLeft <= 3, vanish on Undo) ---- */
+/* ---- Hairline cracks ---- */
 .crack {
   opacity: 0;
   transition: opacity 320ms ease;
@@ -692,6 +745,60 @@ body {
   stroke-dashoffset: 0;
 }
 
+/* ---- Shatter shards (lose animation) ---- */
+.orb-shards {
+  opacity: 0;
+}
+
+.orb-shard {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: translate(0, 0) rotate(0deg) scale(1);
+  opacity: 1;
+}
+
+.crystal-ball[data-shattered="true"] .orb-bob {
+  opacity: 0;
+}
+
+.crystal-ball[data-shattered="true"] .orb-aura {
+  opacity: 0.14;
+  animation: none;
+}
+
+.crystal-ball[data-shattered="true"] .orb-shards {
+  opacity: 1;
+}
+
+@keyframes shard-fly-out {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+    opacity: 0.98;
+  }
+  35% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.55);
+    opacity: 0;
+  }
+}
+
+.crystal-ball[data-shattered="true"] .orb-shard {
+  animation: shard-fly-out 1050ms cubic-bezier(0.18, 0.72, 0.32, 1) forwards;
+}
+
+.orb-shard--1  { --tx: 16px;  --ty: -72px; --rot: 28deg; }
+.orb-shard--2  { --tx: 76px;  --ty: -54px; --rot: 44deg; }
+.orb-shard--3  { --tx: 88px;  --ty: 8px;   --rot: 35deg; }
+.orb-shard--4  { --tx: 64px;  --ty: 62px;  --rot: 52deg; }
+.orb-shard--5  { --tx: 10px;  --ty: 78px;  --rot: -26deg; }
+.orb-shard--6  { --tx: -48px; --ty: 68px;  --rot: -42deg; }
+.orb-shard--7  { --tx: -84px; --ty: 18px;  --rot: -36deg; }
+.orb-shard--8  { --tx: -74px; --ty: -46px; --rot: -48deg; }
+.orb-shard--9  { --tx: -28px; --ty: -76px; --rot: -24deg; }
+.orb-shard--10 { --tx: 8px;   --ty: -16px; --rot: 18deg; }
+
 /* ================================================================
    BUTTONS & LAYOUT
    ================================================================ */
@@ -699,13 +806,13 @@ body {
 .btn {
   font-family: 'Nunito', sans-serif;
   font-weight: 700;
-  font-size: 1rem;
+  font-size: 0.98rem;
   letter-spacing: 0.04em;
   color: var(--cream);
   background: var(--violet);
   border: 2px solid var(--panel-border);
   border-radius: 12px;
-  padding: 12px 22px;
+  padding: 11px 20px;
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(8, 4, 20, 0.35);
   transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
@@ -760,7 +867,7 @@ body {
   background: #236e6b;
   border-color: var(--teal);
   color: var(--cream);
-  min-width: 132px;
+  min-width: 126px;
 }
 
 .btn--yes:hover:not(:disabled) {
@@ -772,7 +879,7 @@ body {
   background: #6d2c55;
   border-color: #e48fb9;
   color: var(--cream);
-  min-width: 132px;
+  min-width: 126px;
 }
 
 .btn--no:hover:not(:disabled) {
@@ -781,7 +888,7 @@ body {
 }
 
 .key-hint {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   padding: 2px 6px;
   border-radius: 6px;
@@ -854,7 +961,7 @@ body {
 }
 
 /* ================================================================
-   GAME SCREEN — Attempt Stars (drop & restore) + Typewriter Question
+   GAME SCREEN — Attempt Stars, Typewriter, 3D Flip Tiles & A-Z Strip
    ================================================================ */
 
 .game-top {
@@ -862,7 +969,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .game-meta {
@@ -872,11 +979,11 @@ body {
 }
 
 .meta-pill {
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  padding: 4px 12px;
+  padding: 3px 11px;
   border-radius: 999px;
   background: rgba(91, 58, 158, 0.55);
   border: 1px solid var(--panel-border);
@@ -893,9 +1000,9 @@ body {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  font-size: 1.65rem;
+  font-size: 1.55rem;
   line-height: 1;
-  min-height: 2.1rem;
+  min-height: 1.9rem;
 }
 
 @keyframes star-fall {
@@ -959,8 +1066,8 @@ body {
 .question-panel {
   width: 100%;
   max-width: 700px;
-  min-height: 92px;
-  padding: 16px 24px;
+  min-height: 78px;
+  padding: 13px 22px;
   background: var(--panel-bg);
   border: 2px solid var(--panel-border);
   border-radius: 16px;
@@ -969,12 +1076,12 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   cursor: default;
 }
 
 .turn-badge {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -987,9 +1094,9 @@ body {
 .question-text {
   margin: 0;
   width: 100%;
-  font-size: 1.28rem;
+  font-size: 1.2rem;
   font-weight: 600;
-  line-height: 1.45;
+  line-height: 1.4;
   color: var(--cream);
   overflow-wrap: break-word;
 }
@@ -999,47 +1106,169 @@ body {
   font-style: italic;
 }
 
-/* Typewriter spans: pending tail reserves layout space so text never jumps or clips */
 .tw-pending {
   opacity: 0;
 }
 
-/* Plain tile row (tile flip animations are Phase 3) */
+/* ---- Word tile row (3D rotateX flip, Phase 3) ---- */
+.tile-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.tile-area[hidden] {
+  display: none;
+}
+
+.length-badge {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--teal);
+  background: rgba(27, 16, 53, 0.78);
+  border: 1px solid rgba(123, 224, 214, 0.35);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+
 .tile-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
 }
 
-.tile {
-  width: 42px;
-  height: 46px;
+.tile-row[hidden] {
+  display: none;
+}
+
+.tile-card {
+  width: 38px;
+  height: 42px;
+  perspective: 520px;
+}
+
+.tile-row--result .tile-card {
+  width: 44px;
+  height: 48px;
+}
+
+.tile-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transform: rotateX(0deg);
+  transition: transform 400ms cubic-bezier(0.34, 1.25, 0.64, 1);
+}
+
+.tile-card.is-known .tile-inner {
+  transform: rotateX(180deg);
+}
+
+.tile-card.no-anim .tile-inner {
+  transition: none;
+}
+
+.tile-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
   border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  font-size: 1.25rem;
+  font-size: 1.18rem;
   text-transform: uppercase;
 }
 
-.tile--known {
+.tile-row--result .tile-face {
+  font-size: 1.35rem;
+}
+
+.tile-face--unknown {
+  background: rgba(22, 12, 46, 0.88);
+  color: rgba(255, 243, 214, 0.34);
+  border: 2px solid rgba(123, 224, 214, 0.3);
+  transform: rotateX(0deg);
+}
+
+.tile-face--known {
   background: var(--gold);
   color: var(--midnight);
   border: 2px solid #ffe49e;
+  box-shadow: 0 3px 10px rgba(242, 193, 78, 0.3);
+  transform: rotateX(180deg);
 }
 
-.tile--unknown {
-  background: rgba(27, 16, 53, 0.85);
-  color: rgba(255, 243, 214, 0.4);
-  border: 2px solid rgba(123, 224, 214, 0.35);
+.tile-ellipsis {
+  font-weight: 800;
+  font-size: 1.2rem;
+  letter-spacing: 0.14em;
+  color: rgba(242, 193, 78, 0.72);
+  padding: 0 4px;
+}
+
+/* ---- Display-only A-Z letter strip (Wordle-keyboard style) ---- */
+.letter-strip-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.letter-strip-wrap[hidden] {
+  display: none;
+}
+
+.letter-strip {
+  display: grid;
+  grid-template-columns: repeat(13, 28px);
+  gap: 4px;
+  pointer-events: none;
+}
+
+.letter-key {
+  width: 28px;
+  height: 26px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: rgba(255, 243, 214, 0.85);
+  background: rgba(58, 36, 106, 0.72);
+  border: 1px solid rgba(255, 243, 214, 0.18);
+  transition: background-color 280ms ease, color 280ms ease, border-color 280ms ease,
+              opacity 280ms ease, transform 240ms ease, box-shadow 280ms ease;
+}
+
+.letter-key--always {
+  background: var(--gold);
+  color: var(--midnight);
+  border-color: #ffe49e;
+  box-shadow: 0 0 8px rgba(242, 193, 78, 0.45);
+  transform: translateY(-1px);
+}
+
+.letter-key--never {
+  background: rgba(20, 11, 42, 0.55);
+  color: rgba(255, 243, 214, 0.3);
+  border-color: rgba(255, 243, 214, 0.08);
+  opacity: 0.45;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
 }
 
 .game-notice {
   margin: 0;
-  min-height: 1.3em;
-  font-size: 0.92rem;
+  min-height: 1.2em;
+  font-size: 0.9rem;
   color: var(--gold);
 }
 
@@ -1047,14 +1276,14 @@ body {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 /* Shared card panel (Result, Dictionary, Rules, Error) */
 .panel {
   width: 100%;
   max-width: 600px;
-  padding: 26px 30px;
+  padding: 24px 28px;
   background: var(--panel-bg);
   border: 2px solid var(--panel-border);
   border-radius: 18px;
@@ -1072,22 +1301,16 @@ body {
   color: rgba(255, 243, 214, 0.9);
 }
 
-.result-word {
-  font-family: 'Cinzel Decorative', serif;
-  font-weight: 700;
-  font-size: 1.9rem;
-  letter-spacing: 0.12em;
-  color: var(--teal);
-  padding: 6px 18px;
-  border-radius: 10px;
-  background: rgba(27, 16, 53, 0.65);
-  border: 1px solid rgba(123, 224, 214, 0.4);
-}
-
 .result-detail {
   margin: 0;
   font-size: 1.05rem;
   color: rgba(255, 243, 214, 0.9);
+}
+
+.result-skip-hint {
+  margin: -4px 0 0;
+  font-size: 0.84rem;
+  color: rgba(123, 224, 214, 0.78);
 }
 
 .result-actions {
@@ -1095,7 +1318,13 @@ body {
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
-  margin-top: 6px;
+  margin-top: 4px;
+  opacity: 1;
+  transition: opacity 280ms ease;
+}
+
+.result-actions[hidden] {
+  display: none;
 }
 
 .error-panel {
@@ -1125,10 +1354,12 @@ body {
   position: fixed;
   right: 16px;
   bottom: 16px;
-  width: 268px;
+  width: 286px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   padding: 12px;
   border-radius: 12px;
-  background: rgba(20, 11, 42, 0.94);
+  background: rgba(20, 11, 42, 0.95);
   border: 1px solid var(--panel-border);
   box-shadow: var(--shadow);
   z-index: 50;
@@ -1165,13 +1396,22 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 243, 214, 0.14);
+}
+
+.debug-panel__section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
   border-top: 1px solid rgba(255, 243, 214, 0.14);
 }
 
 .debug-panel__label {
   color: rgba(255, 243, 214, 0.78);
   font-weight: 700;
+  text-align: left;
 }
 
 .debug-panel__cracks {
@@ -1181,7 +1421,7 @@ body {
 
 .debug-btn {
   font-family: 'Nunito', sans-serif;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
   color: var(--cream);
   background: rgba(91, 58, 158, 0.55);
@@ -1195,6 +1435,10 @@ body {
   border-color: var(--gold);
 }
 
+.debug-btn--full {
+  width: 100%;
+}
+
 .debug-btn--accent,
 .debug-btn.is-active {
   background: var(--gold);
@@ -1203,7 +1447,7 @@ body {
 }
 
 /* ================================================================
-   ACCESSIBILITY — prefers-reduced-motion (calmer motion, no flicker)
+   ACCESSIBILITY — prefers-reduced-motion (no flying particles, no flips, no flicker)
    ================================================================ */
 @media (prefers-reduced-motion: reduce) {
   .orb-bob,
@@ -1218,7 +1462,9 @@ body {
   .spiral--left,
   .spiral--right,
   .star--falling,
-  .star--restored {
+  .star--restored,
+  .orb-shard,
+  .orb-gold-burst {
     animation: none !important;
   }
 
@@ -1234,5 +1480,53 @@ body {
 
   .crystal-ball[data-expression="thinking"] .eye-pupil {
     transform: translateX(4px);
+  }
+
+  /* Simple static glow for gold burst instead of animated ring */
+  .crystal-ball.is-gold-burst .orb-gold-burst {
+    opacity: 0.55;
+    transform: scale(1.06);
+  }
+
+  /* Calm fade instead of shattering shards */
+  .crystal-ball[data-shattered="true"] .orb-bob {
+    opacity: 0.65;
+  }
+
+  .crystal-ball[data-shattered="true"] .orb-shards {
+    opacity: 0 !important;
+  }
+
+  /* Simple opacity fade instead of 3D tile flips */
+  .tile-inner,
+  .tile-card.is-known .tile-inner {
+    transform: none !important;
+    transition: none !important;
+  }
+
+  .tile-face {
+    backface-visibility: visible;
+    transform: none !important;
+    transition: opacity 200ms ease;
+  }
+
+  .tile-card .tile-face--unknown {
+    opacity: 1;
+  }
+
+  .tile-card .tile-face--known {
+    opacity: 0;
+  }
+
+  .tile-card.is-known .tile-face--unknown {
+    opacity: 0;
+  }
+
+  .tile-card.is-known .tile-face--known {
+    opacity: 1;
+  }
+
+  .letter-key--always {
+    transform: none;
   }
 }
