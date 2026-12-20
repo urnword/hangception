@@ -397,6 +397,36 @@ body {
   color: var(--accent);
 }
 
+.menu-buttons .btn.btn--accent {
+  border-color: rgba(123, 224, 214, 0.55);
+  color: var(--accent);
+  background: rgba(123, 224, 214, 0.06);
+}
+
+.menu-buttons .btn.btn--accent .key-hint {
+  color: var(--accent);
+}
+
+.menu-buttons .btn.btn--accent:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: rgba(123, 224, 214, 0.14);
+  color: var(--accent);
+}
+
+.menu-buttons.is-kb-nav .btn:not(.btn--accent):hover:not(:disabled) {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--text);
+}
+
+.menu-buttons.is-kb-nav .btn--subtle:not(.btn--accent):hover:not(:disabled) {
+  color: var(--dim);
+}
+
+.menu-buttons.is-kb-nav .btn:not(.btn--accent):hover:not(:disabled) .key-hint {
+  color: var(--dim);
+}
+
 /* Categories */
 .category-grid {
   display: flex;

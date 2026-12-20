@@ -115,6 +115,11 @@
   let hasInitializedScreen = false;
   let screenFadeTimer = null;
 
+  const menuNavEl = document.querySelector('.menu-buttons');
+  const menuButtons = [btnPlay, btnRules, btnDictionary, btnExit];
+  let menuSelectedIndex = 0;
+  let menuKeydownAttached = false;
+
   let currentCategory = null;
   let waitingForEngine = false;
   let statusLineVisible = true;
@@ -387,6 +392,80 @@
     syncDebugUI();
   }
 
+  function updateMenuSelection(index) {
+    const len = menuButtons.length;
+    menuSelectedIndex = ((index % len) + len) % len;
+    for (let i = 0; i < len; i++) {
+      menuButtons[i].classList.toggle('btn--accent', i === menuSelectedIndex);
+    }
+  }
+
+  function handleMenuKeydown(event) {
+    if (currentScreen !== 'menu') return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isEditableElement(document.activeElement)) return;
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      if (menuButtons.includes(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      if (menuNavEl) menuNavEl.classList.add('is-kb-nav');
+      updateMenuSelection(menuSelectedIndex + 1);
+      return;
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (menuButtons.includes(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      if (menuNavEl) menuNavEl.classList.add('is-kb-nav');
+      updateMenuSelection(menuSelectedIndex - 1);
+      return;
+    }
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const targetBtn = menuButtons[menuSelectedIndex];
+      if (targetBtn && !targetBtn.disabled) {
+        targetBtn.click();
+      }
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+    if (key === 'p') {
+      event.preventDefault();
+      updateMenuSelection(0);
+      openCategoriesScreen();
+    } else if (key === 'r') {
+      event.preventDefault();
+      updateMenuSelection(1);
+      showScreen('rules');
+    } else if (key === 'd') {
+      event.preventDefault();
+      updateMenuSelection(2);
+      openDictionaryScreen();
+    } else if (key === 'q') {
+      event.preventDefault();
+      updateMenuSelection(3);
+      window.orb.exitApp();
+    }
+  }
+
+  function attachMenuKeydown() {
+    if (menuKeydownAttached) return;
+    document.addEventListener('keydown', handleMenuKeydown);
+    menuKeydownAttached = true;
+  }
+
+  function detachMenuKeydown() {
+    if (!menuKeydownAttached) return;
+    document.removeEventListener('keydown', handleMenuKeydown);
+    menuKeydownAttached = false;
+  }
+
   function showScreen(name) {
     if (!SCREENS[name]) return;
 
@@ -394,6 +473,14 @@
       clearResultTimers();
       resultSkipHintEl.hidden = true;
       resultActionsEl.hidden = false;
+    }
+
+    if (name === 'menu') {
+      updateMenuSelection(menuSelectedIndex);
+      attachMenuKeydown();
+    } else {
+      detachMenuKeydown();
+      if (menuNavEl) menuNavEl.classList.remove('is-kb-nav');
     }
 
     if (screenFadeTimer !== null) {
@@ -1197,6 +1284,23 @@
   btnDictionary.addEventListener('click', openDictionaryScreen);
   btnExit.addEventListener('click', () => window.orb.exitApp());
 
+  // Sync mouse hover and DOM focus with keyboard menu selection
+  menuButtons.forEach((btn, idx) => {
+    const syncHover = () => {
+      if (menuNavEl) menuNavEl.classList.remove('is-kb-nav');
+      if (menuSelectedIndex !== idx) {
+        updateMenuSelection(idx);
+      }
+    };
+    btn.addEventListener('mouseenter', syncHover);
+    btn.addEventListener('mousemove', syncHover);
+    btn.addEventListener('focus', () => {
+      updateMenuSelection(idx);
+    });
+  });
+
+  window.addEventListener('beforeunload', detachMenuKeydown);
+
   // Dictionary filter input
   dictSearchEl.addEventListener('input', renderDictionaryWords);
 
@@ -1594,21 +1698,7 @@
       return;
     }
 
-    if (currentScreen === 'menu') {
-      if (key === 'p') {
-        event.preventDefault();
-        openCategoriesScreen();
-      } else if (key === 'r') {
-        event.preventDefault();
-        showScreen('rules');
-      } else if (key === 'd') {
-        event.preventDefault();
-        openDictionaryScreen();
-      } else if (key === 'q') {
-        event.preventDefault();
-        window.orb.exitApp();
-      }
-    } else if (currentScreen === 'game') {
+    if (currentScreen === 'game') {
       if (key === 'y') {
         event.preventDefault();
         answerYes();
