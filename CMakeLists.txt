@@ -19,6 +19,10 @@ add_executable(game
 
 target_include_directories(game PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
+if(DEFINED ENABLE_WIDE_RANGE_QUESTION)
+    target_compile_definitions(game PRIVATE ENABLE_WIDE_RANGE_QUESTION=${ENABLE_WIDE_RANGE_QUESTION})
+endif()
+
 if(MSVC)
     target_compile_options(game PRIVATE /W3)
     target_compile_definitions(game PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -77,10 +77,16 @@
           <p id="question-text" class="question-text" aria-live="polite" aria-atomic="true"></p>
         </div>
 
-        <!-- Word tile row + optional length readout (hidden cleanly if neither pattern nor hints usable) -->
-        <div id="tile-area" class="tile-area" hidden>
-          <span id="length-badge" class="length-badge" hidden></span>
-          <div id="tile-row" class="tile-row" aria-label="Word pattern"></div>
+        <!-- Word tile row + optional length readout + mixed-length end chip (hidden cleanly with no layout shift) -->
+        <div id="tile-area" class="tile-area is-hidden" aria-hidden="true">
+          <span id="length-badge" class="length-badge is-empty" aria-hidden="true"></span>
+          <div class="tile-row-wrap" aria-hidden="true">
+            <div id="tile-row" class="tile-row"></div>
+            <div class="tile-meta-row">
+              <span id="tile-end-chip" class="tile-end-chip is-empty"></span>
+            </div>
+          </div>
+          <p id="tile-row-summary" class="sr-only"></p>
         </div>
 
         <!-- Display-only A-Z letter strip (hidden when hints are absent/null) -->
@@ -325,6 +331,14 @@
     <div class="debug-panel__section">
       <span class="debug-panel__label">Sound test</span>
       <div id="debug-sounds" class="debug-panel__grid"></div>
+    </div>
+
+    <div class="debug-panel__section">
+      <span class="debug-panel__label">Sample game <span id="debug-sample-status" class="debug-sample-status"></span></span>
+      <div class="debug-panel__grid">
+        <button id="debug-sample-step" class="debug-btn" type="button">Sample game</button>
+        <button id="debug-sample-back" class="debug-btn" type="button" disabled>Back</button>
+      </div>
     </div>
 
     <div class="debug-panel__section">

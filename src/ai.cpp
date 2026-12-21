@@ -6,6 +6,7 @@
 // VARIETY settings (VARIETY_BAND, WIDE_GROUP_MAX) make games differ from round to round.
 // Set them to 0.0 and 5 to get the exact Python behaviour back.
 #include "ai.h"
+#include "ai_config.h"
 #include "wordbank.h"
 #include <random>
 #include <ctime>
@@ -265,16 +266,24 @@ static void addPositionalQuestions(int pool[], int n, char snipe) {
     string active = "";   // dead-letter awareness: only initials that still have survivors
     for (int c = 0; c < 26; c++) if (live[c]) active += (char)('a' + c);
     int count = (int)active.length();
-    int limit = n >= 25 ? WIDE_GROUP_MAX : 5;
-    int maxSize = count - 1 < limit ? count - 1 : limit;
-    for (int size = 2; size <= maxSize; size++) {
+    int smallMax = count - 1 < 5 ? count - 1 : 5;
+    for (int size = 2; size <= smallMax; size++) {
         for (int i = 0; i + size <= count; i++) {
             string group = active.substr(i, size);
-            char first = group[0];
-            char last = group[size - 1];
-            if (size > 5 && last - first + 1 > 16) continue;
-            string match = size <= 5 ? group : letterSpan(first, last);
-            addQuestion(POSITIONAL, INITIAL_IN, 0, match, startsWithText(group));
+            addQuestion(POSITIONAL, INITIAL_IN, 0, group, startsWithText(group));
+        }
+    }
+    if (kWideRangeQuestion) {
+        int limit = n >= 25 ? WIDE_GROUP_MAX : 5;
+        int maxSize = count - 1 < limit ? count - 1 : limit;
+        for (int size = 6; size <= maxSize; size++) {
+            for (int i = 0; i + size <= count; i++) {
+                string group = active.substr(i, size);
+                char first = group[0];
+                char last = group[size - 1];
+                if (last - first + 1 > 16) continue;
+                addQuestion(POSITIONAL, INITIAL_IN, 0, letterSpan(first, last), startsWithText(group));
+            }
         }
     }
 }

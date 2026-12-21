@@ -8,6 +8,7 @@
 #include "controller.h"
 #include "nlohmann/json.hpp"
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 using nlohmann::json;
@@ -92,6 +93,22 @@ json buildJsonHints() {
     hints["fromEnd"] = maskToJsonArray(h.fromEnd);
     hints["alwaysLetters"] = lettersToJsonArray(h.alwaysLetters);
     hints["neverLetters"] = lettersToJsonArray(h.neverLetters);
+
+    json leanArr = json::array();
+    std::vector<LeanEntry> lean = computePoolLean(pool, poolSize);
+    for (size_t i = 0; i < lean.size(); i++) {
+        if (!lean[i].hasLean) {
+            leanArr.push_back(nullptr);
+        } else {
+            double rounded = std::floor(lean[i].share * 100.0 + 0.5) / 100.0;
+            if (rounded >= 1.0) rounded = 0.99;
+            json item;
+            item["letter"] = string(1, lean[i].letter);
+            item["share"] = rounded;
+            leanArr.push_back(item);
+        }
+    }
+    hints["lean"] = leanArr;
     return hints;
 }
 

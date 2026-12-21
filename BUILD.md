@@ -169,3 +169,40 @@ npm run icons
   instance focuses the existing window.
 - If the bundled engine binary is missing or fails to launch, the error screen displays the exact
   expected engine path (`<resourcesPath>/engine/game` or `game.exe`).
+
+---
+
+## 6. Compile-time AI options
+
+`src/ai_config.h` defines `ENABLE_WIDE_RANGE_QUESTION` (default `0`), which controls whether the
+AI may ask wide-range first-letter questions (e.g. `"Does your word start with E-P (E,F,G,H,I,J,K,L,M,N,O,P)?"`).
+This setting exists only at compile time.
+
+You can change the default in `src/ai_config.h` or override it with `-D` when compiling:
+
+**With `g++` (Linux / macOS):**
+```sh
+g++ -std=c++11 -O2 -Wall -Wextra -DENABLE_WIDE_RANGE_QUESTION=0 src/*.cpp -o game
+g++ -std=c++11 -O2 -Wall -Wextra -DENABLE_WIDE_RANGE_QUESTION=1 src/*.cpp -o game
+```
+
+**With `g++` (Windows MSYS2 MinGW-w64, static):**
+```powershell
+g++ -std=c++11 -O2 -Wall -Wextra -static -DENABLE_WIDE_RANGE_QUESTION=0 src/*.cpp -o game.exe
+```
+
+**With CMake:**
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release -DENABLE_WIDE_RANGE_QUESTION=0
+cmake --build build-release --config Release
+```
+
+After changing the flag or editing `src/ai_config.h`, rebuild and re-stage the engine so the
+Electron app picks up the new binary:
+
+```sh
+cd app
+node scripts/stage-engine.js --skip-build   # stages the manual build above
+# or, after editing src/ai_config.h directly:
+npm run stage:engine
+```

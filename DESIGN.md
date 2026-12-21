@@ -84,11 +84,13 @@ the bundled data folder.
 {"type":"turn","kind":"question","text":"Does your word start with a vowel?",
  "attemptsLeft":8,"maxAttempts":9,"candidatesLeft":132,"pattern":"_ _ _ _ _ _",
  "hints":{"minLength":6,"maxLength":6,"fromStart":[null,null,null,null,null,null],
-  "fromEnd":[null,null,null,null,null,null],"alwaysLetters":[],"neverLetters":["Q","X","Z"]}}
+  "fromEnd":[null,null,null,null,null,null],"alwaysLetters":[],"neverLetters":["Q","X","Z"],
+  "lean":[{"letter":"C","share":0.62},null,null,null,null,null]}}
 {"type":"turn","kind":"guess","text":"Is your word BANANA?","guess":"banana",
  "attemptsLeft":3,"maxAttempts":9,"candidatesLeft":2,"pattern":"B _ N _ N _",
  "hints":{"minLength":6,"maxLength":6,"fromStart":["B",null,"N",null,"N",null],
-  "fromEnd":["B",null,"N",null,"N",null],"alwaysLetters":["B","N"],"neverLetters":["C","D","F","G","H","J","K","L","M","P","Q","R","S","T","V","W","X","Y","Z"]}}
+  "fromEnd":["B",null,"N",null,"N",null],"alwaysLetters":["B","N"],"neverLetters":["C","D","F","G","H","J","K","L","M","P","Q","R","S","T","V","W","X","Y","Z"],
+  "lean":[null,null,null,null,null,null]}}
 {"type":"end","result":"won","attemptsUsed":6,"maxAttempts":9,"word":"banana"}
 {"type":"end","result":"lost","attemptsUsed":9,"maxAttempts":9}
 {"type":"end","result":"no_word_fits"}
@@ -102,6 +104,7 @@ Notes:
 - `candidatesLeft` is the number of words still consistent with the answers so far.
 - `undo` replies with a fresh `turn` message reflecting the restored state.
 - Clients must ignore unknown fields and treat `hints` as optional (it is display-only and may be `null` when the pool is empty).
+- `hints.lean` is an optional, display-only array of `maxLength` entries (`{"letter":"C","share":0.62}` or `null`), showing the most frequent letter at each position from the start when its share of all surviving words is at least `0.34`, strictly ahead of second place, and below `1.0` (certain positions are already in `fromStart`). Clients must treat `lean` as optional.
 
 ---
 

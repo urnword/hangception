@@ -768,49 +768,179 @@ body {
   opacity: 0;
 }
 
-/* ---- Word tile row (logic unchanged, flat dark --surface restyle) ---- */
+/* ---- Word tile row (solid minLength + fading dashed ghost boxes, flat dark --surface) ---- */
 .tile-area {
+  --tile-gap: clamp(4px, 0.65vw, 6px);
+  width: 100%;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
+  transition: opacity 200ms ease;
 }
 
-.tile-area[hidden] {
-  display: none;
+.tile-area.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .length-badge {
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 500;
+  line-height: 16px;
+  height: 16px;
+  min-height: 16px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #8ea3b8;
+  transition: color 250ms ease, opacity 200ms ease;
+}
+
+.length-badge.is-empty {
+  opacity: 0;
+  visibility: hidden;
+}
+
+@keyframes length-lock-pulse {
+  0% {
+    color: #8ea3b8;
+    text-shadow: none;
+  }
+  35% {
+    color: var(--accent);
+    text-shadow: 0 0 12px rgba(123, 224, 214, 0.5);
+  }
+  100% {
+    color: #8ea3b8;
+    text-shadow: none;
+  }
+}
+
+.length-badge.is-lock-pulse {
+  animation: length-lock-pulse 650ms ease-out 1;
+}
+
+.tile-row-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 100%;
 }
 
 .tile-row {
+  --tile-count: 1;
+  --tile-w-max: 36px;
+  --tile-w: clamp(
+    20px,
+    calc((min(660px, 100vw - 64px) - var(--tile-count) * var(--tile-gap)) / var(--tile-count)),
+    var(--tile-w-max)
+  );
+  --tile-h: calc(var(--tile-w) * 1.12);
+  --tile-font: clamp(0.76rem, calc(var(--tile-w) * 0.46), 1.02rem);
+
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 0;
+  min-height: calc(var(--tile-w-max) * 1.12);
+  max-width: 100%;
 }
 
 .tile-row[hidden] {
   display: none;
 }
 
+.tile-meta-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  height: 22px;
+  min-height: 22px;
+  margin-top: 5px;
+  padding-inline: calc(var(--tile-gap, 6px) / 2);
+}
+
+.tile-end-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: rgba(14, 22, 34, 0.85);
+  border: 1px solid rgba(123, 224, 214, 0.28);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  color: var(--dim);
+  white-space: nowrap;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.tile-end-chip__letters {
+  color: var(--accent);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+.tile-end-chip.is-empty {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-2px);
+  pointer-events: none;
+}
+
 .tile-card {
-  width: 34px;
-  height: 38px;
+  flex: 0 0 auto;
+  width: var(--tile-w, 34px);
+  height: var(--tile-h, 38px);
+  margin-inline: calc(var(--tile-gap, 6px) / 2);
   perspective: 520px;
+  opacity: 1;
+  transform: scale(1);
+  transition:
+    width 200ms ease,
+    height 200ms ease,
+    margin-inline 200ms ease,
+    transform 200ms ease,
+    opacity 200ms ease;
+}
+
+.tile-card.is-entering,
+.tile-card.is-leaving {
+  width: 0;
+  margin-inline: 0;
+  opacity: 0;
+  transform: scale(0.72);
+  pointer-events: none;
+  transition:
+    width 200ms ease,
+    height 200ms ease,
+    margin-inline 200ms ease,
+    transform 200ms ease,
+    opacity 200ms ease;
+}
+
+.tile-card.is-appearing {
+  transition:
+    width 200ms ease,
+    height 200ms ease,
+    margin-inline 200ms ease,
+    transform 200ms ease,
+    opacity 200ms ease;
 }
 
 .tile-row--result .tile-card {
   width: 40px;
   height: 44px;
+  margin-inline: 0;
 }
 
 .tile-inner {
@@ -826,8 +956,13 @@ body {
   transform: rotateX(180deg);
 }
 
-.tile-card.no-anim .tile-inner {
-  transition: none;
+.tile-card.no-anim,
+.tile-card.no-anim .tile-inner,
+.tile-card.no-anim .tile-face,
+.tile-card.no-anim .tile-face::after,
+.tile-card.no-anim .tile-placeholder,
+.tile-card.no-anim .tile-lean {
+  transition: none !important;
 }
 
 .tile-face {
@@ -840,7 +975,7 @@ body {
   justify-content: center;
   font-family: var(--font-mono);
   font-weight: 500;
-  font-size: 1.02rem;
+  font-size: var(--tile-font, 1.02rem);
   text-transform: uppercase;
 }
 
@@ -849,28 +984,77 @@ body {
 }
 
 .tile-face--unknown {
-  background: rgba(14, 22, 34, 0.85);
-  color: rgba(130, 152, 174, 0.62);
-  border: 1px solid rgba(29, 42, 58, 0.95);
+  background-color: var(--surface);
+  border: 1px solid var(--line);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
   transform: rotateX(0deg);
+  transition:
+    background-color 250ms ease,
+    border-color 250ms ease,
+    box-shadow 250ms ease;
+}
+
+.tile-placeholder,
+.tile-lean {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.tile-placeholder {
+  color: rgba(107, 127, 147, 0.58);
+  opacity: 1;
+  transition: opacity 220ms ease;
+}
+
+.tile-lean {
+  color: var(--dim);
+  font-weight: 400;
+  font-size: calc(var(--tile-font, 1.02rem) * 0.92);
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.tile-card.is-ghost .tile-placeholder,
+.tile-card.has-lean .tile-placeholder {
+  opacity: 0;
+}
+
+.tile-card.has-lean .tile-lean {
+  opacity: var(--lean-opacity, 0);
+}
+
+.tile-face--unknown::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px dashed rgba(142, 163, 184, 0.92);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 250ms ease;
+}
+
+.tile-card.is-ghost .tile-face--unknown {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.tile-card.is-ghost .tile-face--unknown::after {
+  opacity: var(--ghost-opacity, 0.35);
 }
 
 .tile-face--known {
-  background: rgba(79, 209, 197, 0.09);
-  color: #4FD1C5;
-  border: 1px solid rgba(79, 209, 197, 0.68);
-  box-shadow: 0 0 12px rgba(79, 209, 197, 0.18), inset 0 0 10px rgba(79, 209, 197, 0.06);
+  background-color: rgba(123, 224, 214, 0.09);
+  color: var(--accent);
+  font-weight: 600;
+  border: 1px solid rgba(123, 224, 214, 0.68);
+  box-shadow: 0 0 12px rgba(123, 224, 214, 0.16), inset 0 0 10px rgba(123, 224, 214, 0.06);
   transform: rotateX(180deg);
-}
-
-.tile-ellipsis {
-  font-family: var(--font-mono);
-  font-weight: 400;
-  font-size: 0.95rem;
-  letter-spacing: 0.12em;
-  color: var(--dim);
-  padding: 0 4px;
 }
 
 /* ---- Display-only A-Z letter strip (thin, low-contrast mono) ---- */
@@ -1180,7 +1364,9 @@ body {
 }
 
 .tile-row--result {
+  flex-wrap: wrap;
   gap: 8px;
+  min-height: 44px;
   margin: 4px 0 2px;
 }
 
@@ -1888,13 +2074,15 @@ body {
     min-height: 3.1em;
   }
 
-  .tile-card {
-    width: 31px;
-    height: 34px;
+  .tile-row {
+    --tile-w-max: 32px;
+    min-height: calc(var(--tile-w-max) * 1.12);
   }
 
-  .tile-face {
-    font-size: 0.94rem;
+  .tile-meta-row {
+    height: 20px;
+    min-height: 20px;
+    margin-top: 4px;
   }
 
   .game-notice {
@@ -1958,6 +2146,16 @@ body {
   color: var(--dim);
   text-align: left;
   font-size: 0.72rem;
+}
+
+.debug-sample-status {
+  color: var(--accent);
+  margin-left: 4px;
+}
+
+.debug-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .debug-panel__grid {
@@ -2051,6 +2249,29 @@ body {
     transform: none;
   }
 
+  .length-badge.is-lock-pulse {
+    animation: none;
+  }
+
+  .tile-end-chip,
+  .tile-end-chip.is-empty {
+    transform: none;
+    transition: opacity 160ms ease;
+  }
+
+  .tile-card,
+  .tile-card.is-appearing {
+    transition: opacity 180ms ease;
+  }
+
+  .tile-card.is-entering,
+  .tile-card.is-leaving {
+    width: var(--tile-w, 34px);
+    margin-inline: calc(var(--tile-gap, 6px) / 2);
+    transform: none;
+    transition: opacity 160ms ease;
+  }
+
   /* Simple opacity fade instead of 3D tile flips */
   .tile-inner,
   .tile-card.is-known .tile-inner {
@@ -2061,7 +2282,11 @@ body {
   .tile-face {
     backface-visibility: visible;
     transform: none !important;
-    transition: opacity 200ms ease;
+    transition:
+      opacity 200ms ease,
+      background-color 200ms ease,
+      border-color 200ms ease,
+      color 200ms ease;
   }
 
   .tile-card .tile-face--unknown {

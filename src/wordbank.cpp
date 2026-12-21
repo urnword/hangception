@@ -415,6 +415,65 @@ PoolHints computePoolHints(int pool[], int poolSize) {
     return h;
 }
 
+// Display-only positional lean across the surviving pool (no printing).
+// Returns maxLength entries: most frequent letter at position i if its share of
+// TOTAL surviving words is >= LEAN_MIN_SHARE, strictly ahead of second place, and < 1.0.
+std::vector<LeanEntry> computePoolLean(int pool[], int poolSize) {
+    std::vector<LeanEntry> result;
+    if (poolSize <= 0) return result;
+
+    int maxLength = 0;
+    for (int i = 0; i < poolSize; i++) {
+        int len = (int)wordNames[pool[i]].length();
+        if (len > maxLength) maxLength = len;
+    }
+
+    result.resize(maxLength);
+    for (int pos = 0; pos < maxLength; pos++) {
+        int counts[26] = { 0 };
+        for (int i = 0; i < poolSize; i++) {
+            const string& w = wordNames[pool[i]];
+            if (pos < (int)w.length()) {
+                char ch = w[pos];
+                if (ch >= 'a' && ch <= 'z') {
+                    counts[ch - 'a']++;
+                }
+            }
+        }
+
+        int bestCount = 0;
+        int secondCount = 0;
+        int bestIdx = -1;
+        for (int c = 0; c < 26; c++) {
+            if (counts[c] > bestCount) {
+                secondCount = bestCount;
+                bestCount = counts[c];
+                bestIdx = c;
+            } else if (counts[c] > secondCount) {
+                secondCount = counts[c];
+            }
+        }
+
+        LeanEntry entry;
+        entry.hasLean = false;
+        entry.letter = '\0';
+        entry.share = 0.0;
+
+        if (bestIdx >= 0 && bestCount > 0 && bestCount < poolSize && bestCount > secondCount) {
+            double share = (double)bestCount / (double)poolSize;
+            if (share >= LEAN_MIN_SHARE) {
+                entry.hasLean = true;
+                entry.letter = (char)('A' + bestIdx);
+                entry.share = share;
+            }
+        }
+
+        result[pos] = entry;
+    }
+
+    return result;
+}
+
 // Pool words joined with ", " in their current order.
 string joinNames(int pool[], int poolSize) {
     string text = "";

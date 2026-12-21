@@ -41,6 +41,8 @@
   const tileAreaEl = document.getElementById('tile-area');
   const lengthBadgeEl = document.getElementById('length-badge');
   const tileRowEl = document.getElementById('tile-row');
+  const tileEndChipEl = document.getElementById('tile-end-chip');
+  const tileRowSummaryEl = document.getElementById('tile-row-summary');
   const letterStripWrapEl = document.getElementById('letter-strip-wrap');
   const letterStripEl = document.getElementById('letter-strip');
   const letterStripSummaryEl = document.getElementById('letter-strip-summary');
@@ -87,6 +89,9 @@
   const debugResetBtn = document.getElementById('debug-reset');
   const debugCloseBtn = document.getElementById('debug-close');
   const debugSoundsEl = document.getElementById('debug-sounds');
+  const debugSampleStepBtn = document.getElementById('debug-sample-step');
+  const debugSampleBackBtn = document.getElementById('debug-sample-back');
+  const debugSampleStatusEl = document.getElementById('debug-sample-status');
   const debugTurnsEl = document.getElementById('debug-turns');
   const debugSliders = {
     focus: {
@@ -143,14 +148,19 @@
 
   // Game focus / attempt ring / voice UI tracking
   let gameStartCandidates = null;
+  let hintsBaseline = null; // { startMinLength, startMaxLength, startAlways: Set, startNever: Set } | null
+  let hintsBaselineCaptured = false;
+  let sampleGameIndex = -1;
   let ringSegmentCount = 0;
   let ringSegments = [];
   let activeTurnKind = 'question';
   let wrongGuessPending = false;
 
-  // Tile flip tracking (slotKey -> { known: boolean, letter: string })
-  let prevTileStates = new Map();
+  // Persistent tile row slot state (index -> { el, inner, unknownFace, knownFace, isGhost, known, letter, ghostOpacity })
+  let tileSlotEntries = [];
+  const leavingTiles = new Map(); // el -> timeoutId
   let tileHistoryReady = false;
+  let lengthLocked = false;
 
   // Persistent A-Z letter key elements
   const letterKeyMap = new Map();
@@ -367,9 +377,37 @@
     return id;
   }
 
-  function resetTileHistory() {
-    prevTileStates = new Map();
+  function flushLeavingTiles() {
+    for (const [el, timerId] of leavingTiles.entries()) {
+      clearTimeout(timerId);
+      if (el.parentNode) el.parentNode.removeChild(el);
+    }
+    leavingTiles.clear();
+  }
+
+  function hideTileArea() {
+    flushLeavingTiles();
+    tileRowEl.innerHTML = '';
+    tileRowEl.style.setProperty('--tile-count', '1');
+    tileSlotEntries = [];
     tileHistoryReady = false;
+    lengthLocked = false;
+    lengthBadgeEl.textContent = '';
+    lengthBadgeEl.classList.add('is-empty');
+    lengthBadgeEl.classList.remove('is-lock-pulse');
+    if (tileEndChipEl) {
+      tileEndChipEl.textContent = '';
+      tileEndChipEl.classList.add('is-empty');
+    }
+    if (tileRowSummaryEl) {
+      tileRowSummaryEl.textContent = '';
+    }
+    tileAreaEl.classList.add('is-hidden');
+    tileAreaEl.setAttribute('aria-hidden', 'true');
+  }
+
+  function resetTileHistory() {
+    hideTileArea();
   }
 
   // ---- Screen switching with ~200 ms fade (instant cut for reduced-motion) ----
@@ -765,10 +803,36 @@
     window.orb.send(cmd);
   }
 
+  function resetHintsBaseline() {
+    hintsBaseline = null;
+    hintsBaselineCaptured = false;
+  }
+
+  function createHintsBaseline(hints) {
+    if (!hasUsableHints(hints)) return null;
+    return {
+      startMinLength: Math.floor(Number(hints.minLength)),
+      startMaxLength: Math.floor(Number(hints.maxLength)),
+      startAlways: new Set(
+        Array.isArray(hints.alwaysLetters)
+          ? hints.alwaysLetters.map((s) => String(s).toUpperCase())
+          : []
+      ),
+      startNever: new Set(
+        Array.isArray(hints.neverLetters)
+          ? hints.neverLetters.map((s) => String(s).toUpperCase())
+          : []
+      ),
+    };
+  }
+
   function prepareFreshGameView() {
     clearResultTimers();
     stopPreviewSpeak();
     resetTileHistory();
+    resetHintsBaseline();
+    sampleGameIndex = -1;
+    syncSampleGameUI();
     voice.resetGame();
     gameStartCandidates = null;
     wrongGuessPending = false;
@@ -781,8 +845,6 @@
 
     gameNoticeEl.textContent = '';
     statusReadoutEl.textContent = '';
-    tileAreaEl.hidden = true;
-    tileRowEl.innerHTML = '';
     letterStripWrapEl.hidden = true;
     questionAreaEl.classList.add('is-quiet');
     questionLeadEl.textContent = '';
@@ -818,15 +880,25 @@
       return;
     }
 
-    const alwaysList = Array.isArray(hints.alwaysLetters)
+    const rawAlways = Array.isArray(hints.alwaysLetters)
       ? hints.alwaysLetters.map((s) => String(s).toUpperCase())
       : [];
-    const neverList = Array.isArray(hints.neverLetters)
+    const rawNever = Array.isArray(hints.neverLetters)
       ? hints.neverLetters.map((s) => String(s).toUpperCase())
       : [];
 
-    const alwaysSet = new Set(alwaysList);
-    const neverSet = new Set(neverList);
+    const startAlways = hintsBaseline ? hintsBaseline.startAlways : null;
+    const startNever = hintsBaseline ? hintsBaseline.startNever : null;
+
+    const learnedAlways = startAlways
+      ? rawAlways.filter((ch) => !startAlways.has(ch))
+      : rawAlways;
+    const learnedNever = startNever
+      ? rawNever.filter((ch) => !startNever.has(ch))
+      : rawNever;
+
+    const alwaysSet = new Set(learnedAlways);
+    const neverSet = new Set(learnedNever);
 
     for (const [ch, el] of letterKeyMap.entries()) {
       el.classList.toggle('letter-key--always', alwaysSet.has(ch));
@@ -834,177 +906,516 @@
     }
 
     const parts = [];
-    if (alwaysList.length > 0) parts.push(`Known letters: ${alwaysList.join(', ')}.`);
-    if (neverList.length > 0) parts.push(`Ruled out: ${neverList.join(', ')}.`);
+    if (learnedAlways.length > 0) parts.push(`Known letters: ${learnedAlways.join(', ')}.`);
+    if (learnedNever.length > 0) parts.push(`Ruled out: ${learnedNever.join(', ')}.`);
     letterStripSummaryEl.textContent =
       parts.length > 0 ? parts.join(' ') : 'No letters confirmed or ruled out yet.';
     letterStripWrapEl.hidden = false;
   }
 
-  // ---- Tile row with 3D flip animations (forward & Undo flip-back, logic unchanged) ----
-  function createTileCard(spec, prevState, allowFlip) {
-    const card = document.createElement('div');
-    card.className = 'tile-card';
-    card.dataset.tileKey = spec.key;
+  // ---- Tile row (solid minLength + fading ghost boxes, optional lean letters, in-place diff animations) ----
+  const LEAN_MIN_SHARE = 0.34;
+  const LEAN_MAX_SHARE = 0.9;
+  const LEAN_NOTE = "AI's current lean, not certain";
+
+  function normalizeTileLetter(val) {
+    if (val === null || val === undefined) return '';
+    const s = String(val).trim().toUpperCase();
+    if (!s || s === '_' || s === '?') return '';
+    return s;
+  }
+
+  function hasUsableHints(hints) {
+    if (!hints || typeof hints !== 'object') return false;
+    const minLen = Math.floor(Number(hints.minLength));
+    const maxLen = Math.floor(Number(hints.maxLength));
+    return Number.isFinite(minLen) && Number.isFinite(maxLen) && minLen > 0 && maxLen >= minLen;
+  }
+
+  function computeGhostOpacity(ghostIndex, ghostCount) {
+    if (ghostCount <= 1) return 0.5;
+    const t = ghostIndex / (ghostCount - 1);
+    return 0.5 - t * (0.5 - 0.15);
+  }
+
+  function computeLeanOpacity(share) {
+    const clamped = Math.max(LEAN_MIN_SHARE, Math.min(LEAN_MAX_SHARE, Number(share) || LEAN_MIN_SHARE));
+    const t = (clamped - LEAN_MIN_SHARE) / (LEAN_MAX_SHARE - LEAN_MIN_SHARE);
+    return 0.25 + t * (0.7 - 0.25);
+  }
+
+  function normalizeLeanEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const letter = normalizeTileLetter(raw.letter);
+    const share = Number(raw.share);
+    if (!letter || !Number.isFinite(share) || share < LEAN_MIN_SHARE || share >= 1.0) {
+      return null;
+    }
+    return {
+      letter,
+      share,
+      opacity: computeLeanOpacity(share),
+    };
+  }
+
+  function extractMixedEndSuffix(fromEnd) {
+    if (!Array.isArray(fromEnd) || fromEnd.length === 0) return null;
+    let firstKnown = -1;
+    for (let i = 0; i < fromEnd.length; i++) {
+      if (normalizeTileLetter(fromEnd[i]) !== '') {
+        firstKnown = i;
+        break;
+      }
+    }
+    if (firstKnown < 0) return null;
+    const slice = fromEnd.slice(firstKnown);
+    const display = slice.map((v) => normalizeTileLetter(v) || '_').join('');
+    const isContiguous = slice.every((v) => normalizeTileLetter(v) !== '');
+    return { display, slice, isContiguous };
+  }
+
+  function describeKnownPositions(letters, isMixed) {
+    const parts = [];
+    const n = letters.length;
+
+    let prefixEnd = 0;
+    while (prefixEnd < n && letters[prefixEnd] !== '') {
+      prefixEnd++;
+    }
+
+    if (!isMixed && n > 0 && prefixEnd === n) {
+      parts.push(`Word is ${letters.join('')}.`);
+      return parts;
+    }
+
+    if (prefixEnd > 0) {
+      parts.push(`Starts with ${letters.slice(0, prefixEnd).join('')}.`);
+    }
+
+    let suffixStart = n;
+    if (!isMixed) {
+      while (suffixStart > prefixEnd && letters[suffixStart - 1] !== '') {
+        suffixStart--;
+      }
+    }
+
+    const interior = [];
+    for (let i = prefixEnd; i < suffixStart; i++) {
+      if (letters[i] !== '') {
+        interior.push(`position ${i + 1} is ${letters[i]}`);
+      }
+    }
+    if (interior.length > 0) {
+      const first = interior[0].charAt(0).toUpperCase() + interior[0].slice(1);
+      parts.push(`${[first, ...interior.slice(1)].join(', ')}.`);
+    }
+
+    if (!isMixed && suffixStart < n) {
+      parts.push(`Ends with ${letters.slice(suffixStart).join('')}.`);
+    }
+
+    return parts;
+  }
+
+  function buildTileRowSummary({
+    minLen,
+    maxLen,
+    minLearned,
+    maxLearned,
+    hasBaseline,
+    solidLetters,
+    endSuffix,
+    leanItems,
+  }) {
+    const parts = [];
+    const isMixed = minLen < maxLen;
+
+    if (!isMixed) {
+      parts.push(`Length ${minLen} ${minLen === 1 ? 'letter' : 'letters'}.`);
+    } else if (!hasBaseline || (minLearned && maxLearned)) {
+      parts.push(`Length ${minLen} to ${maxLen} letters.`);
+    } else if (minLearned) {
+      parts.push(`At least ${minLen} letters.`);
+    } else if (maxLearned) {
+      parts.push(`At most ${maxLen} letters.`);
+    }
+
+    parts.push(...describeKnownPositions(solidLetters, isMixed));
+
+    if (isMixed && endSuffix) {
+      if (endSuffix.isContiguous) {
+        parts.push(`Ends with ${endSuffix.display}.`);
+      } else {
+        const spoken = endSuffix.slice.map((v) => normalizeTileLetter(v) || 'blank').join(' ');
+        parts.push(`Ends with ${spoken}.`);
+      }
+    }
+
+    if (Array.isArray(leanItems) && leanItems.length > 0) {
+      const leanDesc = leanItems.map((item) => `position ${item.index + 1} ${item.letter}`).join(', ');
+      parts.push(`${LEAN_NOTE}: ${leanDesc}.`);
+    }
+
+    if (parts.length === 0) {
+      return 'No letters or length learned yet.';
+    }
+
+    return parts.join(' ');
+  }
+
+  function createTileCardElement() {
+    const el = document.createElement('div');
+    el.className = 'tile-card';
 
     const inner = document.createElement('div');
     inner.className = 'tile-inner';
 
     const unknownFace = document.createElement('div');
     unknownFace.className = 'tile-face tile-face--unknown';
-    unknownFace.textContent = '_';
+
+    const placeholderSpan = document.createElement('span');
+    placeholderSpan.className = 'tile-placeholder';
+    placeholderSpan.textContent = '_';
+
+    const leanSpan = document.createElement('span');
+    leanSpan.className = 'tile-lean';
+    leanSpan.textContent = '';
+
+    unknownFace.appendChild(placeholderSpan);
+    unknownFace.appendChild(leanSpan);
 
     const knownFace = document.createElement('div');
     knownFace.className = 'tile-face tile-face--known';
-    knownFace.textContent = spec.known
-      ? spec.letter
-      : prevState && prevState.letter
-      ? prevState.letter
-      : '';
+    knownFace.textContent = '';
 
     inner.appendChild(unknownFace);
     inner.appendChild(knownFace);
-    card.appendChild(inner);
+    el.appendChild(inner);
 
-    const reduced = prefersReducedMotion();
-    const becameKnown =
-      spec.known && allowFlip && (!prevState || !prevState.known || prevState.letter !== spec.letter);
-    const becameUnknown = !spec.known && allowFlip && Boolean(prevState && prevState.known);
-
-    if (becameKnown && !reduced) {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          card.classList.add('is-known');
-        });
-      });
-    } else if (becameUnknown && !reduced) {
-      card.classList.add('no-anim', 'is-known');
-      requestAnimationFrame(() => {
-        card.classList.remove('no-anim');
-        requestAnimationFrame(() => {
-          card.classList.remove('is-known');
-        });
-      });
-    } else {
-      card.classList.add('no-anim');
-      if (spec.known) card.classList.add('is-known');
-    }
-
-    return card;
+    return { el, inner, unknownFace, placeholderSpan, leanSpan, knownFace };
   }
 
-  function trimTrailingNulls(arr) {
-    if (!Array.isArray(arr)) return [];
-    let last = -1;
-    for (let i = arr.length - 1; i >= 0; i--) {
-      if (arr[i] !== null && arr[i] !== undefined && arr[i] !== '') {
-        last = i;
-        break;
-      }
-    }
-    return last >= 0 ? arr.slice(0, last + 1) : [];
-  }
-
-  function trimLeadingNulls(arr) {
-    if (!Array.isArray(arr)) return [];
-    let first = -1;
-    for (let i = 0; i < arr.length; i++) {
-      if (arr[i] !== null && arr[i] !== undefined && arr[i] !== '') {
-        first = i;
-        break;
-      }
-    }
-    return first >= 0 ? arr.slice(first) : [];
+  if (lengthBadgeEl) {
+    lengthBadgeEl.addEventListener('animationend', () => {
+      lengthBadgeEl.classList.remove('is-lock-pulse');
+    });
   }
 
   function renderTileRow(pattern, hints) {
-    tileRowEl.innerHTML = '';
-
+    const useHints = hasUsableHints(hints);
     const hasPattern = typeof pattern === 'string' && pattern.trim() !== '';
-    const hasHints = Boolean(hints && typeof hints === 'object');
 
-    if (!hasPattern && !hasHints) {
-      lengthBadgeEl.hidden = true;
-      tileAreaEl.hidden = true;
-      resetTileHistory();
+    if (!useHints && !hasPattern) {
+      hideTileArea();
       return;
     }
 
-    const nextStates = new Map();
-    const allowFlip = tileHistoryReady;
+    let nextSpecs = [];
+    let badgeText = '';
+    let isLocked = false;
+    let endSuffix = null;
+    let summaryText = '';
 
-    function appendTile(key, letterOrNull) {
-      const known =
-        letterOrNull !== null &&
-        letterOrNull !== undefined &&
-        letterOrNull !== '' &&
-        letterOrNull !== '_';
-      const letter = known ? String(letterOrNull).toUpperCase() : '';
-      const spec = { key, known, letter };
-      const prev = prevTileStates.get(key) || null;
-      tileRowEl.appendChild(createTileCard(spec, prev, allowFlip));
-      nextStates.set(key, { known, letter });
-    }
+    if (useHints) {
+      const minLen = Math.floor(Number(hints.minLength));
+      const maxLen = Math.floor(Number(hints.maxLength));
+      const isMixed = maxLen > minLen;
+      isLocked = !isMixed;
 
-    function appendEllipsis() {
-      const dots = document.createElement('span');
-      dots.className = 'tile-ellipsis';
-      dots.textContent = '...';
-      dots.setAttribute('aria-hidden', 'true');
-      tileRowEl.appendChild(dots);
-    }
+      const hasBaseline = Boolean(hintsBaseline);
+      const minLearned = hasBaseline ? minLen > hintsBaseline.startMinLength : true;
+      const maxLearned = hasBaseline ? maxLen < hintsBaseline.startMaxLength : true;
 
-    if (hasPattern) {
-      lengthBadgeEl.hidden = true;
+      const fromStart = Array.isArray(hints.fromStart) ? hints.fromStart : [];
+      const fromEnd = Array.isArray(hints.fromEnd) ? hints.fromEnd : [];
+      const rawLean = Array.isArray(hints.lean) ? hints.lean : [];
+      const patternTokens = hasPattern ? pattern.trim().split(/\s+/) : [];
+
+      const solidLetters = new Array(maxLen).fill('');
+      for (let i = 0; i < minLen && i < fromStart.length; i++) {
+        const ch = normalizeTileLetter(fromStart[i]);
+        if (ch) solidLetters[i] = ch;
+      }
+
+      if (!isMixed) {
+        const endLen = fromEnd.length;
+        for (let j = 0; j < endLen; j++) {
+          const slotIdx = minLen - endLen + j;
+          if (slotIdx >= 0 && slotIdx < minLen && !solidLetters[slotIdx]) {
+            const ch = normalizeTileLetter(fromEnd[j]);
+            if (ch) solidLetters[slotIdx] = ch;
+          }
+        }
+      }
+
+      for (let i = 0; i < patternTokens.length && i < maxLen; i++) {
+        if (!solidLetters[i]) {
+          const ch = normalizeTileLetter(patternTokens[i]);
+          if (ch) solidLetters[i] = ch;
+        }
+      }
+
+      const slotIsSolid = new Array(maxLen);
+      let ghostCount = 0;
+      for (let i = 0; i < maxLen; i++) {
+        const hasKnownLetter = solidLetters[i] !== '';
+        const solid = hasBaseline
+          ? isLocked || (i < minLen && minLearned) || hasKnownLetter
+          : i < minLen || hasKnownLetter;
+        slotIsSolid[i] = solid;
+        if (!solid) ghostCount++;
+      }
+
+      const leanItems = [];
+      let ghostIndex = 0;
+      for (let i = 0; i < maxLen; i++) {
+        const known = solidLetters[i] !== '';
+        const lean = known ? null : normalizeLeanEntry(rawLean[i]);
+        if (lean) leanItems.push({ index: i, letter: lean.letter });
+        const isGhost = !slotIsSolid[i];
+        const ghostOpacity = isGhost ? computeGhostOpacity(ghostIndex++, ghostCount) : null;
+        nextSpecs.push({
+          isGhost,
+          known,
+          letter: solidLetters[i],
+          ghostOpacity,
+          lean,
+        });
+      }
+
+      if (isLocked) {
+        badgeText = `${minLen} ${minLen === 1 ? 'letter' : 'letters'}`;
+      } else if (!hasBaseline || (minLearned && maxLearned)) {
+        badgeText = `${minLen}-${maxLen} letters`;
+      } else if (minLearned) {
+        badgeText = `${minLen}+ letters`;
+      } else if (maxLearned) {
+        badgeText = `up to ${maxLen} letters`;
+      } else {
+        badgeText = '';
+      }
+
+      endSuffix = isMixed ? extractMixedEndSuffix(fromEnd) : null;
+      summaryText = buildTileRowSummary({
+        minLen,
+        maxLen,
+        minLearned,
+        maxLearned,
+        hasBaseline,
+        solidLetters: solidLetters.slice(0, minLen),
+        endSuffix,
+        leanItems,
+      });
+    } else {
       const tokens = pattern.trim().split(/\s+/);
-      for (let i = 0; i < tokens.length; i++) {
-        appendTile(`pat:${i}`, tokens[i]);
+      const solidLetters = tokens.map((tok) => normalizeTileLetter(tok));
+      nextSpecs = solidLetters.map((ch) => ({
+        isGhost: false,
+        known: ch !== '',
+        letter: ch,
+        ghostOpacity: null,
+        lean: null,
+      }));
+      badgeText = '';
+      isLocked = false;
+      endSuffix = null;
+      summaryText = buildTileRowSummary({
+        minLen: tokens.length,
+        maxLen: tokens.length,
+        minLearned: true,
+        maxLearned: true,
+        hasBaseline: false,
+        solidLetters,
+        endSuffix: null,
+        leanItems: [],
+      });
+    }
+
+    const reduced = prefersReducedMotion();
+    const shouldPulseLock = isLocked && !lengthLocked && !reduced;
+    lengthLocked = isLocked;
+
+    if (badgeText) {
+      lengthBadgeEl.textContent = badgeText;
+      lengthBadgeEl.classList.remove('is-empty');
+      if (shouldPulseLock) {
+        lengthBadgeEl.classList.remove('is-lock-pulse');
+        void lengthBadgeEl.offsetWidth;
+        lengthBadgeEl.classList.add('is-lock-pulse');
+      } else if (!isLocked) {
+        lengthBadgeEl.classList.remove('is-lock-pulse');
       }
     } else {
-      const minLen = Number(hints.minLength) || 0;
-      const maxLen = Number(hints.maxLength) || 0;
+      lengthBadgeEl.textContent = '';
+      lengthBadgeEl.classList.add('is-empty');
+      lengthBadgeEl.classList.remove('is-lock-pulse');
+    }
 
-      if (minLen > 0 && maxLen > 0) {
-        lengthBadgeEl.textContent =
-          minLen === maxLen
-            ? `${minLen} ${minLen === 1 ? 'letter' : 'letters'}`
-            : `${minLen}-${maxLen} letters`;
-        lengthBadgeEl.hidden = false;
+    if (tileEndChipEl) {
+      if (endSuffix) {
+        tileEndChipEl.textContent = '';
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'tile-end-chip__label';
+        labelSpan.textContent = 'ends ...';
+        const lettersSpan = document.createElement('span');
+        lettersSpan.className = 'tile-end-chip__letters';
+        lettersSpan.textContent = endSuffix.display;
+        tileEndChipEl.appendChild(labelSpan);
+        tileEndChipEl.appendChild(lettersSpan);
+        tileEndChipEl.classList.remove('is-empty');
       } else {
-        lengthBadgeEl.hidden = true;
+        tileEndChipEl.classList.add('is-empty');
+      }
+    }
+
+    if (tileRowSummaryEl) {
+      tileRowSummaryEl.textContent = summaryText;
+    }
+
+    flushLeavingTiles();
+    tileAreaEl.classList.remove('is-hidden');
+    tileAreaEl.removeAttribute('aria-hidden');
+
+    const allowAnim = tileHistoryReady;
+    const nextCount = nextSpecs.length;
+    const prevCount = tileSlotEntries.length;
+    const sharedCount = Math.min(prevCount, nextCount);
+
+    tileRowEl.style.setProperty('--tile-count', String(Math.max(1, nextCount)));
+
+    // 1. Update shared slots in-place — only changed slots animate
+    const reflipEntries = [];
+    for (let i = 0; i < sharedCount; i++) {
+      const entry = tileSlotEntries[i];
+      const next = nextSpecs[i];
+      const { el, leanSpan, knownFace } = entry;
+
+      el.classList.remove('is-entering', 'is-appearing', 'is-leaving');
+
+      if (next.isGhost) {
+        el.style.setProperty('--ghost-opacity', next.ghostOpacity.toFixed(3));
+        if (!entry.isGhost) {
+          el.classList.add('is-ghost');
+        }
+      } else if (entry.isGhost) {
+        el.classList.remove('is-ghost');
+        el.style.removeProperty('--ghost-opacity');
       }
 
-      const startSlice = trimTrailingNulls(hints.fromStart);
-      const endSlice = trimLeadingNulls(hints.fromEnd);
-      const nothingKnown = startSlice.length === 0 && endSlice.length === 0;
-
-      if (nothingKnown) {
-        const placeholderCount = minLen === maxLen && minLen > 0 ? minLen : 3;
-        for (let i = 0; i < placeholderCount; i++) {
-          appendTile(`ph:${i}`, null);
-        }
-      } else if (minLen === maxLen && minLen > 0) {
-        const fromStart = Array.isArray(hints.fromStart) ? hints.fromStart : [];
-        const fromEnd = Array.isArray(hints.fromEnd) ? hints.fromEnd : [];
-        for (let i = 0; i < minLen; i++) {
-          const val = fromStart[i] != null ? fromStart[i] : fromEnd[i];
-          appendTile(`pat:${i}`, val != null ? val : null);
+      if (next.known) {
+        el.removeAttribute('title');
+        if (!entry.known) {
+          knownFace.textContent = next.letter;
+          el.classList.add('is-known');
+        } else if (entry.letter !== next.letter) {
+          knownFace.textContent = next.letter;
+          if (allowAnim && !reduced) {
+            el.classList.add('no-anim');
+            el.classList.remove('is-known');
+            reflipEntries.push(el);
+          }
         }
       } else {
-        for (let i = 0; i < startSlice.length; i++) {
-          appendTile(`start:${i}`, startSlice[i]);
+        if (entry.known) {
+          el.classList.remove('is-known');
         }
-        appendEllipsis();
-        for (let i = 0; i < endSlice.length; i++) {
-          const offsetFromEnd = endSlice.length - 1 - i;
-          appendTile(`end:${offsetFromEnd}`, endSlice[i]);
+        if (next.lean) {
+          leanSpan.textContent = next.lean.letter;
+          el.style.setProperty('--lean-opacity', next.lean.opacity.toFixed(3));
+          el.classList.add('has-lean');
+          el.setAttribute('title', LEAN_NOTE);
+        } else {
+          el.classList.remove('has-lean');
+          el.removeAttribute('title');
+        }
+      }
+
+      entry.isGhost = next.isGhost;
+      entry.known = next.known;
+      entry.letter = next.letter;
+      entry.ghostOpacity = next.ghostOpacity;
+      entry.lean = next.lean;
+    }
+
+    // 2. Disappearing slots scale/fade out in ~200 ms
+    if (prevCount > nextCount) {
+      const removed = tileSlotEntries.splice(nextCount);
+      for (const entry of removed) {
+        const { el } = entry;
+        if (allowAnim && !reduced) {
+          el.classList.remove('is-entering', 'is-appearing');
+          el.classList.add('is-leaving');
+          const timerId = setTimeout(() => {
+            leavingTiles.delete(el);
+            if (el.parentNode) el.parentNode.removeChild(el);
+          }, 220);
+          leavingTiles.set(el, timerId);
+        } else if (el.parentNode) {
+          el.parentNode.removeChild(el);
         }
       }
     }
 
-    prevTileStates = nextStates;
+    // 3. Appearing slots scale/fade in ~200 ms
+    const enteringEls = [];
+    const instantMountedEls = [];
+    for (let i = prevCount; i < nextCount; i++) {
+      const next = nextSpecs[i];
+      const parts = createTileCardElement();
+      const { el, leanSpan, knownFace } = parts;
+
+      if (next.isGhost) {
+        el.classList.add('is-ghost');
+        el.style.setProperty('--ghost-opacity', next.ghostOpacity.toFixed(3));
+      }
+      if (next.known) {
+        knownFace.textContent = next.letter;
+        el.classList.add('is-known');
+      } else if (next.lean) {
+        leanSpan.textContent = next.lean.letter;
+        el.style.setProperty('--lean-opacity', next.lean.opacity.toFixed(3));
+        el.classList.add('has-lean');
+        el.setAttribute('title', LEAN_NOTE);
+      }
+
+      if (allowAnim) {
+        el.classList.add('is-entering', 'is-appearing');
+        enteringEls.push(el);
+      } else {
+        el.classList.add('no-anim');
+        instantMountedEls.push(el);
+      }
+
+      tileRowEl.appendChild(el);
+      tileSlotEntries.push({
+        ...parts,
+        isGhost: next.isGhost,
+        known: next.known,
+        letter: next.letter,
+        ghostOpacity: next.ghostOpacity,
+        lean: next.lean,
+      });
+    }
+
+    // 4. Commit a single reflow to trigger entering/reflip transitions cleanly
+    if (enteringEls.length > 0 || reflipEntries.length > 0 || instantMountedEls.length > 0) {
+      void tileRowEl.offsetWidth;
+      for (const el of enteringEls) {
+        el.classList.remove('is-entering');
+        setTimeout(() => {
+          el.classList.remove('is-appearing');
+        }, 220);
+      }
+      for (const el of reflipEntries) {
+        el.classList.remove('no-anim');
+        el.classList.add('is-known');
+      }
+      for (const el of instantMountedEls) {
+        el.classList.remove('no-anim');
+      }
+    }
+
     tileHistoryReady = true;
-    tileAreaEl.hidden = false;
   }
 
   // ---- Categories & Dictionary (display-only) ----
@@ -1267,6 +1678,11 @@
       gameStartCandidates = msg.candidatesLeft;
     }
 
+    if (!hintsBaselineCaptured) {
+      hintsBaselineCaptured = true;
+      hintsBaseline = createHintsBaseline(msg.hints);
+    }
+
     const focus = deriveFocus(msg.candidatesLeft, gameStartCandidates);
     const strain = deriveStrain(msg.attemptsLeft);
 
@@ -1337,14 +1753,8 @@
     if (cleanWord) {
       resultWordTilesEl.setAttribute('aria-label', `Secret word: ${cleanWord}`);
       for (let i = 0; i < cleanWord.length; i++) {
-        const card = createTileCard(
-          { key: `win:${i}`, known: false, letter: cleanWord[i] },
-          null,
-          false
-        );
-        const knownFace = card.querySelector('.tile-face--known');
-        if (knownFace) knownFace.textContent = cleanWord[i];
-        card.classList.remove('no-anim');
+        const { el: card, knownFace } = createTileCardElement();
+        knownFace.textContent = cleanWord[i];
         resultWordTilesEl.appendChild(card);
         cards.push(card);
       }
@@ -1617,6 +2027,9 @@
     clearResultTimers();
     stopPreviewSpeak();
     resetTileHistory();
+    resetHintsBaseline();
+    sampleGameIndex = -1;
+    syncSampleGameUI();
     voice.resetGame();
     setWaiting(false);
     gameStartCandidates = null;
@@ -1715,49 +2128,281 @@
   });
 
   // ---- Dev preview panel (F2 or Ctrl+Shift+D; dev builds only) ----
-  const FAKE_TURNS = [
+  const SAMPLE_GAME_TURNS = [
     {
-      label: 'Mixed (none)',
+      label: '3-12',
       payload: {
         type: 'turn',
         kind: 'question',
-        text: 'Does your word start with a vowel?',
-        attemptsLeft: 8,
+        text: 'Does your word have 5 or more letters?',
+        attemptsLeft: 9,
         maxAttempts: 9,
-        candidatesLeft: 28,
+        candidatesLeft: 65,
         pattern: null,
         hints: {
-          minLength: 4,
-          maxLength: 8,
-          fromStart: [null, null, null, null],
-          fromEnd: [null, null, null, null],
+          minLength: 3,
+          maxLength: 12,
+          fromStart: [null, null, null],
+          fromEnd: [null, null, null],
+          alwaysLetters: [],
+          neverLetters: ['X'],
+        },
+      },
+    },
+    {
+      label: '5-12',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word start with the letter S?',
+        attemptsLeft: 8,
+        maxAttempts: 9,
+        candidatesLeft: 42,
+        pattern: null,
+        hints: {
+          minLength: 5,
+          maxLength: 12,
+          fromStart: [null, null, null, null, null],
+          fromEnd: [null, null, null, null, null],
           alwaysLetters: [],
           neverLetters: ['Q', 'X', 'Z'],
         },
       },
     },
     {
-      label: 'Mixed hints',
+      label: '5-9 S',
       payload: {
         type: 'turn',
         kind: 'question',
-        text: 'Does your word contain double letters?',
-        attemptsLeft: 6,
+        text: 'Does your word have 9 letters?',
+        attemptsLeft: 7,
         maxAttempts: 9,
-        candidatesLeft: 6,
+        candidatesLeft: 11,
         pattern: null,
         hints: {
-          minLength: 6,
+          minLength: 5,
           maxLength: 9,
-          fromStart: ['B', 'A', 'N', null, null, null],
-          fromEnd: [null, null, null, 'A', 'N', 'A'],
-          alwaysLetters: ['A', 'B', 'N'],
-          neverLetters: ['C', 'F', 'H', 'J', 'K', 'M', 'Q', 'V', 'W', 'X', 'Z'],
+          fromStart: ['S', null, null, null, null],
+          fromEnd: [null, null, null, null, null],
+          alwaysLetters: ['S'],
+          neverLetters: ['J', 'Q', 'X', 'Z'],
         },
       },
     },
     {
-      label: 'Uniform pattern',
+      label: '9-9',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word contain the letter E?',
+        attemptsLeft: 6,
+        maxAttempts: 9,
+        candidatesLeft: 3,
+        pattern: 'S _ _ _ _ _ _ _ _',
+        hints: {
+          minLength: 9,
+          maxLength: 9,
+          fromStart: ['S', null, null, null, null, null, null, null, null],
+          fromEnd: ['S', null, null, null, null, null, null, null, null],
+          alwaysLetters: ['E', 'S'],
+          neverLetters: ['J', 'Q', 'V', 'W', 'X', 'Z'],
+        },
+      },
+    },
+  ];
+
+  function syncSampleGameUI() {
+    if (!debugSampleStepBtn || !debugSampleBackBtn) return;
+    const active = sampleGameIndex >= 0 && sampleGameIndex < SAMPLE_GAME_TURNS.length;
+    debugSampleBackBtn.disabled = !active || sampleGameIndex <= 0;
+    if (debugSampleStatusEl) {
+      debugSampleStatusEl.textContent = active
+        ? `(${sampleGameIndex + 1}/${SAMPLE_GAME_TURNS.length} · ${SAMPLE_GAME_TURNS[sampleGameIndex].label})`
+        : '';
+    }
+  }
+
+  const FAKE_TURNS = [
+    {
+      label: '3-12 (none)',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word have 8 or more letters?',
+        attemptsLeft: 9,
+        maxAttempts: 9,
+        candidatesLeft: 65,
+        pattern: null,
+        hints: {
+          minLength: 3,
+          maxLength: 12,
+          fromStart: [null, null, null],
+          fromEnd: [null, null, null],
+          alwaysLetters: [],
+          neverLetters: [],
+        },
+      },
+    },
+    {
+      label: '8-12',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word contain double letters?',
+        attemptsLeft: 8,
+        maxAttempts: 9,
+        candidatesLeft: 18,
+        pattern: null,
+        hints: {
+          minLength: 8,
+          maxLength: 12,
+          fromStart: [null, null, null, null, null, null, null, null],
+          fromEnd: [null, null, null, null, null, null, null, null],
+          alwaysLetters: [],
+          neverLetters: ['Q', 'X', 'Z'],
+        },
+      },
+    },
+    {
+      label: '9-9 locked',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word start with a vowel?',
+        attemptsLeft: 6,
+        maxAttempts: 9,
+        candidatesLeft: 5,
+        pattern: '_ _ _ _ _ _ _ _ _',
+        hints: {
+          minLength: 9,
+          maxLength: 9,
+          fromStart: [null, null, null, null, null, null, null, null, null],
+          fromEnd: [null, null, null, null, null, null, null, null, null],
+          alwaysLetters: ['A', 'E'],
+          neverLetters: ['Q', 'W', 'X', 'Z'],
+        },
+      },
+    },
+    {
+      label: '5-9 start',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word contain the letter R?',
+        attemptsLeft: 7,
+        maxAttempts: 9,
+        candidatesLeft: 11,
+        pattern: null,
+        hints: {
+          minLength: 5,
+          maxLength: 9,
+          fromStart: ['S', null, null, null, null],
+          fromEnd: [null, null, null, null, null],
+          alwaysLetters: ['S'],
+          neverLetters: ['J', 'Q', 'X', 'Z'],
+        },
+      },
+    },
+    {
+      label: '5-5 both ends',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word contain the letter P?',
+        attemptsLeft: 4,
+        maxAttempts: 9,
+        candidatesLeft: 3,
+        pattern: 'A _ _ L E',
+        hints: {
+          minLength: 5,
+          maxLength: 5,
+          fromStart: ['A', null, null, null, null],
+          fromEnd: [null, null, null, 'L', 'E'],
+          alwaysLetters: ['A', 'E', 'L'],
+          neverLetters: ['B', 'C', 'D', 'F', 'G', 'H', 'I', 'J', 'K', 'Q', 'X', 'Z'],
+        },
+      },
+    },
+    {
+      label: '5-9 + ends',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word contain repeating letters?',
+        attemptsLeft: 5,
+        maxAttempts: 9,
+        candidatesLeft: 6,
+        pattern: null,
+        hints: {
+          minLength: 5,
+          maxLength: 9,
+          fromStart: ['S', null, null, null, null],
+          fromEnd: [null, null, null, 'E', 'S'],
+          alwaysLetters: ['E', 'S'],
+          neverLetters: ['C', 'F', 'J', 'K', 'Q', 'V', 'W', 'X', 'Z'],
+        },
+      },
+    },
+    {
+      label: '5-9 lean',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word contain the letter R?',
+        attemptsLeft: 7,
+        maxAttempts: 9,
+        candidatesLeft: 8,
+        pattern: null,
+        hints: {
+          minLength: 5,
+          maxLength: 9,
+          fromStart: ['S', null, null, null, null],
+          fromEnd: [null, null, null, null, null],
+          alwaysLetters: ['S'],
+          neverLetters: ['J', 'Q', 'X', 'Z'],
+          lean: [
+            null,
+            { letter: 'T', share: 0.75 },
+            { letter: 'R', share: 0.5 },
+            { letter: 'A', share: 0.34 },
+            null,
+            { letter: 'E', share: 0.62 },
+            { letter: 'R', share: 0.42 },
+            null,
+            null,
+          ],
+        },
+      },
+    },
+    {
+      label: '5-5 lean',
+      payload: {
+        type: 'turn',
+        kind: 'question',
+        text: 'Does your word contain double letters?',
+        attemptsLeft: 5,
+        maxAttempts: 9,
+        candidatesLeft: 4,
+        pattern: 'A _ _ _ E',
+        hints: {
+          minLength: 5,
+          maxLength: 5,
+          fromStart: ['A', null, null, null, null],
+          fromEnd: [null, null, null, null, 'E'],
+          alwaysLetters: ['A', 'E'],
+          neverLetters: ['B', 'C', 'D', 'F', 'G', 'H', 'I', 'J', 'K', 'Q', 'X', 'Z'],
+          lean: [
+            null,
+            { letter: 'P', share: 0.5 },
+            { letter: 'P', share: 0.5 },
+            { letter: 'L', share: 0.9 },
+            null,
+          ],
+        },
+      },
+    },
+    {
+      label: 'Pattern only',
       payload: {
         type: 'turn',
         kind: 'guess',
@@ -1767,17 +2412,7 @@
         maxAttempts: 9,
         candidatesLeft: 2,
         pattern: 'B _ N _ N _',
-        hints: {
-          minLength: 6,
-          maxLength: 6,
-          fromStart: ['B', null, 'N', null, 'N', null],
-          fromEnd: ['B', null, 'N', null, 'N', null],
-          alwaysLetters: ['B', 'N'],
-          neverLetters: [
-            'C', 'D', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'O', 'P',
-            'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-          ],
-        },
+        hints: null,
       },
     },
     {
@@ -1883,10 +2518,49 @@
       clearResultTimers();
       setRingOpen(false);
       orb.reset();
+      gameStartCandidates = null;
+      resetHintsBaseline();
+      sampleGameIndex = -1;
+      syncSampleGameUI();
       resultSkipHintEl.hidden = true;
       resultActionsEl.hidden = false;
       syncDebugUI();
     });
+
+    if (debugSampleStepBtn) {
+      debugSampleStepBtn.addEventListener('click', () => {
+        cancelPendingReveal();
+        clearResultTimers();
+        stopPreviewSpeak();
+        if (!currentCategory) currentCategory = 'Preview';
+
+        if (sampleGameIndex < 0 || sampleGameIndex >= SAMPLE_GAME_TURNS.length - 1) {
+          sampleGameIndex = 0;
+          gameStartCandidates = null;
+          resetHintsBaseline();
+          resetTileHistory();
+        } else {
+          sampleGameIndex += 1;
+        }
+
+        syncSampleGameUI();
+        revealTurn(SAMPLE_GAME_TURNS[sampleGameIndex].payload);
+      });
+    }
+
+    if (debugSampleBackBtn) {
+      debugSampleBackBtn.addEventListener('click', () => {
+        if (sampleGameIndex <= 0) return;
+        cancelPendingReveal();
+        clearResultTimers();
+        stopPreviewSpeak();
+        sampleGameIndex -= 1;
+        syncSampleGameUI();
+        revealTurn(SAMPLE_GAME_TURNS[sampleGameIndex].payload);
+      });
+    }
+
+    syncSampleGameUI();
 
     for (const sample of FAKE_TURNS) {
       const btn = document.createElement('button');
@@ -1897,6 +2571,10 @@
         cancelPendingReveal();
         clearResultTimers();
         stopPreviewSpeak();
+        sampleGameIndex = -1;
+        syncSampleGameUI();
+        hintsBaseline = null;
+        hintsBaselineCaptured = true;
         if (!currentCategory) currentCategory = 'Preview';
         if (gameStartCandidates === null) gameStartCandidates = 65;
         revealTurn(sample.payload);

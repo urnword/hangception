@@ -5,6 +5,7 @@
 #define WORDBANK_H
 
 #include "config.h"
+#include <vector>
 
 extern string wordNames[MAX_WORDS];   // the words of the loaded category
 extern int    wordTiers[MAX_WORDS];   // 1 = most picked, 2 = familiar, 3 = niche
@@ -47,11 +48,20 @@ struct PoolHints {
     string neverLetters;   // sorted uppercase letters A-Z appearing in no pool word
 };
 
+const double LEAN_MIN_SHARE = 0.34;  // minimum share of surviving words to report a lean letter
+
+struct LeanEntry {
+    bool   hasLean;        // false -> null in JSON (below threshold, tie, or certain 1.0)
+    char   letter;         // uppercase 'A'-'Z' when hasLean is true, '\0' otherwise
+    double share;          // count(letter at pos) / poolSize when hasLean is true, 0.0 otherwise
+};
+
 int       getWordCount();
 string    getName(int index);
 void      getAlphabeticalOrder(int order[]);            // word indexes sorted a..z
 string    buildWordPattern(int pool[], int poolSize);   // "k _ n _ _", or "?" if lengths differ
 PoolHints computePoolHints(int pool[], int poolSize);   // display-only summary of remaining pool
+std::vector<LeanEntry> computePoolLean(int pool[], int poolSize); // display-only positional lean
 string    joinNames(int pool[], int poolSize);          // "kenya, ghana, chile"
 
 #endif
