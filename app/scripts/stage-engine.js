@@ -20,9 +20,33 @@ const DEST_BIN = path.join(STAGE_DIR, BIN_NAME);
 
 const skipBuild = process.argv.includes('--skip-build');
 
-function hasCommand(cmd) {
-  const res = spawnSync(cmd, ['--version'], { stdio: 'ignore', shell: IS_WIN });
-  return res.status === 0;
+function getCommandVersion(cmd) {
+  const res = spawnSync(cmd, ['--version'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    shell: IS_WIN,
+  });
+  if (res.error || res.status !== 0) return null;
+  const output = `${res.stdout || ''}\n${res.stderr || ''}`.trim();
+  return output.split(/\r?\n/)[0] || cmd;
+}
+
+function readCmakeCompilerInfo(buildDir) {
+  const cachePath = path.join(buildDir, 'CMakeCache.txt');
+  if (!fs.existsSync(cachePath)) return null;
+  try {
+    const content = fs.readFileSync(cachePath, 'utf8');
+    const generator = content.match(/^CMAKE_GENERATOR:[^=]*=(.+)$/m);
+    const compiler = content.match(/^CMAKE_CXX_COMPILER:[^=]*=(.+)$/m);
+    const compilerId = content.match(/^CMAKE_CXX_COMPILER_ID:[^=]*=(.+)$/m);
+    const parts = [];
+    if (generator) parts.push(`generator: ${generator[1].trim()}`);
+    if (compilerId) parts.push(`compiler: ${compilerId[1].trim()}`);
+    if (compiler) parts.push(`path: ${compiler[1].trim()}`);
+    return parts.length > 0 ? parts.join(', ') : null;
+  } catch (_) {
+    return null;
+  }
 }
 
 function run(cmd, args, cwd) {
@@ -32,6 +56,10 @@ function run(cmd, args, cwd) {
     stdio: 'inherit',
     shell: false,
   });
+  if (res.error) {
+    console.error(`[stage-engine] Failed to run "${cmd}": ${res.error.message}`);
+    return false;
+  }
   return res.status === 0;
 }
 
@@ -56,9 +84,13 @@ function firstExisting(paths) {
 
 function buildEngine() {
   const buildDir = path.join(REPO_ROOT, 'build-release');
+  const attempts = [];
 
   // Prefer CMake when available (works with MSVC static CRT on Windows or GCC/Clang on Linux)
-  if (hasCommand('cmake')) {
+  const cmakeVersion = getCommandVersion('cmake');
+  if (cmakeVersion) {
+    attempts.push(`cmake (${cmakeVersion})`);
+    console.log(`[stage-engine] Found ${cmakeVersion}`);
     const cfgArgs = ['-S', REPO_ROOT, '-B', buildDir];
     if (IS_WIN) {
       // Use static CRT (/MT) on MSVC so the bundled exe needs no VCRUNTIME redistributable
@@ -76,25 +108,39 @@ function buildEngine() {
         path.join(buildDir, BIN_NAME),
       ]);
       if (built) {
+        const compilerDetail = readCmakeCompilerInfo(buildDir);
+        const compilerLabel = compilerDetail
+          ? `${cmakeVersion} (${compilerDetail})`
+          : cmakeVersion;
         fs.copyFileSync(built, DEST_BIN);
-        return true;
+        return { ok: true, compiler: compilerLabel, builtFrom: path.resolve(built) };
       }
+      console.warn(`[stage-engine] CMake finished, but ${BIN_NAME} was not found under ${buildDir}.`);
+    } else {
+      console.warn('[stage-engine] CMake build did not succeed; falling back to g++...');
     }
-    console.warn('[stage-engine] CMake build did not succeed; falling back to g++...');
+  } else {
+    console.log('[stage-engine] CMake not found on PATH.');
   }
 
   // Fallback: direct g++ compile (static on Windows/MinGW so no extra DLLs are required)
-  if (hasCommand('g++')) {
+  const gppVersion = getCommandVersion('g++');
+  if (gppVersion) {
+    attempts.push(`g++ (${gppVersion})`);
+    console.log(`[stage-engine] Found ${gppVersion}`);
     const cppFiles = listCppSources();
     const args = ['-std=c++11', '-O2', '-Wall', '-Wextra'];
     if (IS_WIN) args.push('-static');
     args.push(...cppFiles, '-o', DEST_BIN);
     if (run('g++', args)) {
-      return true;
+      return { ok: true, compiler: gppVersion, builtFrom: path.resolve(DEST_BIN) };
     }
+    console.warn('[stage-engine] g++ build did not succeed.');
+  } else {
+    console.log('[stage-engine] g++ not found on PATH.');
   }
 
-  return false;
+  return { ok: false, attempts };
 }
 
 function copyDirContents(src, dest) {
@@ -115,6 +161,9 @@ function main() {
   fs.rmSync(STAGE_DIR, { recursive: true, force: true });
   fs.mkdirSync(STAGE_DIR, { recursive: true });
 
+  let compilerUsed = null;
+  let builtFrom = null;
+
   if (skipBuild) {
     const existing = firstExisting([
       path.join(REPO_ROOT, 'build-release', 'Release', BIN_NAME),
@@ -124,19 +173,49 @@ function main() {
       path.join(REPO_ROOT, BIN_NAME),
     ]);
     if (!existing) {
-      console.error(`[stage-engine] --skip-build set, but ${BIN_NAME} was not found.`);
+      console.error(`[stage-engine] ERROR: --skip-build set, but ${BIN_NAME} was not found.`);
+      console.error(`[stage-engine] Checked build-release/Release, build-release/, build/Release, build/, and repo root.`);
       process.exit(1);
     }
-    console.log(`[stage-engine] Copying existing binary: ${existing}`);
+    compilerUsed = 'pre-built (--skip-build)';
+    builtFrom = path.resolve(existing);
+    console.log(`[stage-engine] Copying existing binary: ${builtFrom}`);
     fs.copyFileSync(existing, DEST_BIN);
   } else {
-    const ok = buildEngine();
-    if (!ok || !fs.existsSync(DEST_BIN)) {
-      console.error(
-        `[stage-engine] Failed to build ${BIN_NAME}. Install CMake + C++11 compiler (g++ or MSVC) — see BUILD.md.`
-      );
+    const result = buildEngine();
+    if (!result.ok) {
+      if (result.attempts.length === 0) {
+        console.error(
+          `[stage-engine] ERROR: No C++ compiler or build tool found on PATH (checked: cmake, g++).`
+        );
+        console.error(
+          `[stage-engine] Cannot build ${BIN_NAME}. Install CMake + Visual Studio Build Tools ("Desktop development with C++") or MSYS2 MinGW-w64 (g++) — see BUILD.md.`
+        );
+      } else {
+        console.error(
+          `[stage-engine] ERROR: Failed to build ${BIN_NAME} using: ${result.attempts.join(', ')}.`
+        );
+        console.error(
+          `[stage-engine] Fix the compiler/build error above and re-run — see BUILD.md.`
+        );
+      }
       process.exit(1);
     }
+    compilerUsed = result.compiler;
+    builtFrom = result.builtFrom;
+  }
+
+  if (!fs.existsSync(DEST_BIN)) {
+    console.error(`[stage-engine] ERROR: Expected staged binary is missing: ${path.resolve(DEST_BIN)}`);
+    process.exit(1);
+  }
+
+  const binStat = fs.statSync(DEST_BIN);
+  if (!binStat.isFile() || binStat.size === 0) {
+    console.error(
+      `[stage-engine] ERROR: Staged binary is invalid or empty (${binStat.size} bytes): ${path.resolve(DEST_BIN)}`
+    );
+    process.exit(1);
   }
 
   if (!IS_WIN) {
@@ -144,14 +223,20 @@ function main() {
   }
 
   if (!fs.existsSync(DATA_DIR)) {
-    console.error(`[stage-engine] Missing data directory: ${DATA_DIR}`);
+    console.error(`[stage-engine] ERROR: Missing data directory: ${DATA_DIR}`);
     process.exit(1);
   }
   copyDirContents(DATA_DIR, STAGE_DATA_DIR);
 
-  const dataFiles = fs.readdirSync(STAGE_DATA_DIR);
-  console.log(`[stage-engine] Staged ${DEST_BIN}`);
-  console.log(`[stage-engine] Staged ${dataFiles.length} data file(s) in ${STAGE_DATA_DIR}: ${dataFiles.join(', ')}`);
+  const dataFiles = fs.readdirSync(STAGE_DATA_DIR).sort();
+  console.log(`[stage-engine] Compiler used: ${compilerUsed}`);
+  if (builtFrom && builtFrom !== path.resolve(DEST_BIN)) {
+    console.log(`[stage-engine] Built binary:  ${builtFrom}`);
+  }
+  console.log(`[stage-engine] Staged binary: ${path.resolve(DEST_BIN)} (${binStat.size} bytes)`);
+  console.log(
+    `[stage-engine] Staged ${dataFiles.length} data file(s) in ${path.resolve(STAGE_DATA_DIR)}: ${dataFiles.join(', ')}`
+  );
 }
 
 main();

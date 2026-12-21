@@ -12,8 +12,8 @@
   const STORAGE_VOLUME_KEY = 'reader.audio.volume';
 
   const DEFAULT_VOLUME = 0.7;
-  const AMBIENT_SYNTH_GAIN = 0.055;
-  const AMBIENT_FILE_GAIN = 0.16;
+  const AMBIENT_SYNTH_GAIN = 0.095;
+  const AMBIENT_FILE_GAIN = 0.24;
 
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
 
@@ -35,6 +35,7 @@
   let overrideUrls = { sfx: {}, ambient: null };
   let overridesFetched = false;
   const decodedSfx = Object.create(null);
+  const synthTickBuffers = Object.create(null);
   let decodedAmbient = null;
   let decodingStarted = false;
 
@@ -286,7 +287,7 @@
       const targetLevel =
         ambientNodes && ambientNodes.kind === 'file' ? AMBIENT_FILE_GAIN : AMBIENT_SYNTH_GAIN;
       ambientGain.gain.cancelScheduledValues(now);
-      ambientGain.gain.setTargetAtTime(targetLevel, now, 0.38);
+      ambientGain.gain.setTargetAtTime(targetLevel, now, 0.72);
       notifyChange();
     } else {
       ambientGain.gain.cancelScheduledValues(now);
@@ -296,17 +297,66 @@
         ambientStopTimer = null;
         if (!ambientEnabled || muted || !isWindowActive()) {
           teardownAmbientNodes();
-          if (!isWindowActive() && ctx && ctx.state === 'running') {
-            ctx.suspend().catch(() => {});
-          }
           notifyChange();
         }
       }, 420);
     }
   }
 
+  // ---- Pre-rendered zero-latency synth tick buffers ----
+  function buildSynthTickBuffer(variant) {
+    const sr = ctx.sampleRate;
+    const duration = 0.048;
+    const length = Math.ceil(sr * duration);
+    const buffer = ctx.createBuffer(1, length, sr);
+    const data = buffer.getChannelData(0);
+
+    // Crisp cyber UI pitches (avoid low downward sine "plop")
+    const baseHz = variant === 'yes' ? 1174.66 : variant === 'no' ? 783.99 : 1046.5; // D6 / G5 / C6
+    const snapHz = baseHz * 1.45;
+    const snapDur = 0.0045;
+    const peak = 0.145;
+
+    let phase1 = 0;
+    let phase2 = 0;
+    // Deterministic seeded PRNG for a tiny consistent micro-transient
+    let seed = variant === 'yes' ? 1337 : variant === 'no' ? 7331 : 4242;
+
+    for (let i = 0; i < length; i++) {
+      const t = i / sr;
+
+      // Very brief upper-frequency bite at onset (micro tactile click)
+      const freq = t < snapDur ? snapHz + (baseHz - snapHz) * (t / snapDur) : baseHz;
+      phase1 += (2 * Math.PI * freq) / sr;
+      phase2 += (2 * Math.PI * baseHz * 2.0) / sr;
+
+      // Tiny high-passed noise tick in the first 3 ms
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const noise = ((seed / 0xffffffff) * 2 - 1) * Math.exp(-t / 0.0014) * 0.28;
+
+      const bodyEnv = Math.pow(0.0005, t / duration);
+      const harmonicEnv = Math.exp(-t / 0.009) * 0.34;
+
+      const sample = Math.sin(phase1) * bodyEnv + Math.sin(phase2) * harmonicEnv + noise;
+      data[i] = sample * peak;
+    }
+    return buffer;
+  }
+
+  function prepareSynthTickBuffers() {
+    if (!ctx) return;
+    synthTickBuffers.default = buildSynthTickBuffer();
+    synthTickBuffers.yes = buildSynthTickBuffer('yes');
+    synthTickBuffers.no = buildSynthTickBuffer('no');
+  }
+
   // ---- Gentle synthesized sound effects (sine & triangle, soft envelopes) ----
   function playSynthTick(variant) {
+    const key = variant === 'yes' ? 'yes' : variant === 'no' ? 'no' : 'default';
+    if (synthTickBuffers[key]) {
+      playBuffer(synthTickBuffers[key]);
+      return;
+    }
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -318,15 +368,132 @@
     osc.frequency.setValueAtTime(startHz, now);
     osc.frequency.exponentialRampToValueAtTime(endHz, now + 0.048);
 
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(0.095, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
 
     osc.connect(gain);
     gain.connect(sfxGain);
 
-    osc.start(now);
+    osc.start(0);
     osc.stop(now + 0.075);
+  }
+
+  function playSynthHover() {
+    const now = ctx.currentTime;
+    const dur = 0.2;
+
+    // Clean, non-bouncy lowpass (matches ambient/guess/win/lose restraint)
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.linearRampToValueAtTime(860, now + dur);
+    filter.Q.setValueAtTime(0.7, now);
+    filter.connect(sfxGain);
+
+    // Steady cyber-glass "wooo" whisper in key with ambient (C4 + quiet G4 fifth)
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(261.63, now); // C4
+    osc1.frequency.linearRampToValueAtTime(269.29, now + dur); // subtle +3% drift, no bounce
+
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.0001, now);
+    g1.gain.linearRampToValueAtTime(0.095, now + 0.028);
+    g1.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(392.0, now); // G4
+    osc2.detune.setValueAtTime(3.0, now);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, now);
+    g2.gain.linearRampToValueAtTime(0.026, now + 0.036);
+    g2.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.9);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(filter);
+    g2.connect(filter);
+
+    osc1.start(0);
+    osc2.start(0);
+    osc1.stop(now + dur + 0.02);
+    osc2.stop(now + dur + 0.02);
+  }
+
+  function playSynthQuestion(step) {
+    const now = ctx.currentTime;
+    const dur = 0.03;
+
+    // Quiet, soft mid-low cyber typewriter "pi" blip (synced to question text appearing)
+    const idx = Number.isFinite(step) ? Math.abs(step) : 0;
+    const pitches = [293.66, 329.63, 349.23, 311.13, 329.63, 392.0]; // D4–G4 subtle talker contour
+    const baseHz = pitches[idx % pitches.length];
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(950, now);
+    filter.Q.setValueAtTime(0.7, now);
+    filter.connect(sfxGain);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseHz, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.095, now + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(gain);
+    gain.connect(filter);
+
+    osc.start(0);
+    osc.stop(now + dur + 0.01);
+  }
+
+  function playSynthFlip(index) {
+    const now = ctx.currentTime;
+    const dur = 0.085;
+    const step = Number.isFinite(index) ? Math.max(0, Math.min(8, index)) : 0;
+    // Gentle ascending cyber-glass scale across revealed word tiles (C5 upward)
+    const semitones = [0, 2, 4, 7, 9, 12, 14, 16, 19][step];
+    const freq = 523.25 * Math.pow(2, semitones / 12);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2200, now);
+    filter.Q.setValueAtTime(0.7, now);
+    filter.connect(sfxGain);
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, now);
+
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.0001, now);
+    g1.gain.linearRampToValueAtTime(0.095, now + 0.003);
+    g1.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(freq * 2, now);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.0001, now);
+    g2.gain.linearRampToValueAtTime(0.032, now + 0.002);
+    g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(filter);
+    g2.connect(filter);
+
+    osc1.start(0);
+    osc2.start(0);
+    osc1.stop(now + dur + 0.015);
+    osc2.stop(now + 0.045);
   }
 
   function playSynthGuess() {
@@ -345,8 +512,8 @@
 
     const g1 = ctx.createGain();
     g1.gain.setValueAtTime(0.0001, now);
-    g1.gain.linearRampToValueAtTime(0.068, now + 0.34);
-    g1.gain.setValueAtTime(0.068, now + 0.94);
+    g1.gain.linearRampToValueAtTime(0.12, now + 0.34);
+    g1.gain.setValueAtTime(0.12, now + 0.94);
     g1.gain.exponentialRampToValueAtTime(0.0001, now + 1.48);
 
     const osc2 = ctx.createOscillator();
@@ -356,8 +523,8 @@
 
     const g2 = ctx.createGain();
     g2.gain.setValueAtTime(0.0001, now);
-    g2.gain.linearRampToValueAtTime(0.024, now + 0.40);
-    g2.gain.setValueAtTime(0.024, now + 0.94);
+    g2.gain.linearRampToValueAtTime(0.045, now + 0.40);
+    g2.gain.setValueAtTime(0.045, now + 0.94);
     g2.gain.exponentialRampToValueAtTime(0.0001, now + 1.48);
 
     osc1.connect(g1);
@@ -380,10 +547,10 @@
 
     // Soft open harmonic resolve: G3 + G4 -> C5 + E5
     const notes = [
-      { type: 'triangle', freq: 196.0, delay: 0.0, peak: 0.032, dur: 1.15 },
-      { type: 'sine', freq: 392.0, delay: 0.0, peak: 0.072, dur: 1.15 },
-      { type: 'sine', freq: 523.25, delay: 0.13, peak: 0.068, dur: 1.35 },
-      { type: 'sine', freq: 659.25, delay: 0.17, peak: 0.042, dur: 1.35 },
+      { type: 'triangle', freq: 196.0, delay: 0.0, peak: 0.058, dur: 1.15 },
+      { type: 'sine', freq: 392.0, delay: 0.0, peak: 0.125, dur: 1.15 },
+      { type: 'sine', freq: 523.25, delay: 0.13, peak: 0.12, dur: 1.35 },
+      { type: 'sine', freq: 659.25, delay: 0.17, peak: 0.075, dur: 1.35 },
     ];
 
     for (const n of notes) {
@@ -419,7 +586,7 @@
 
     const g1 = ctx.createGain();
     g1.gain.setValueAtTime(0.0001, now);
-    g1.gain.linearRampToValueAtTime(0.065, now + 0.035);
+    g1.gain.linearRampToValueAtTime(0.115, now + 0.035);
     g1.gain.exponentialRampToValueAtTime(0.0001, now + 0.96);
 
     const osc2 = ctx.createOscillator();
@@ -430,7 +597,7 @@
 
     const g2 = ctx.createGain();
     g2.gain.setValueAtTime(0.0001, start2);
-    g2.gain.linearRampToValueAtTime(0.042, start2 + 0.045);
+    g2.gain.linearRampToValueAtTime(0.075, start2 + 0.045);
     g2.gain.exponentialRampToValueAtTime(0.0001, start2 + 1.12);
 
     osc1.connect(g1);
@@ -448,7 +615,7 @@
     const src = ctx.createBufferSource();
     src.buffer = buffer;
     src.connect(sfxGain);
-    src.start();
+    src.start(0);
   }
 
   // ---- Unlock on first user interaction ----
@@ -456,9 +623,13 @@
     if (unlocked || !AudioCtx) return unlocked;
 
     try {
-      ctx = new AudioCtx();
+      ctx = new AudioCtx({ latencyHint: 'interactive' });
     } catch (_) {
-      return false;
+      try {
+        ctx = new AudioCtx();
+      } catch (__) {
+        return false;
+      }
     }
 
     masterGain = ctx.createGain();
@@ -479,6 +650,7 @@
       ctx.resume().catch(() => {});
     }
 
+    prepareSynthTickBuffers();
     loadOverrideBuffers();
     syncAmbient();
     notifyChange();
@@ -507,6 +679,18 @@
 
     if (name === 'tick') {
       playSynthTick(variant);
+      return true;
+    }
+    if (name === 'hover') {
+      playSynthHover();
+      return true;
+    }
+    if (name === 'question') {
+      playSynthQuestion(variant);
+      return true;
+    }
+    if (name === 'flip') {
+      playSynthFlip(variant);
       return true;
     }
     if (name === 'guess') {
@@ -594,6 +778,8 @@
   // Initialize settings & gesture/visibility listeners
   loadPersistedSettings();
   fetchOverrideManifest();
+  // Pre-warm AudioContext immediately so hover/tick work from frame 1 and ambient fades in smoothly
+  unlock();
 
   window.addEventListener('pointerdown', onFirstGesture, true);
   window.addEventListener('mousedown', onFirstGesture, true);

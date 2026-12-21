@@ -20,7 +20,10 @@ Supported extensions (checked in priority order): `.ogg`, `.mp3`, `.wav`.
 
 | File name | When it plays |
 |---|---|
-| `tick.(ogg\|mp3\|wav)` | Quiet tick when an answer (`yes`, `no`, or `undo`) is sent |
+| `tick.(ogg\|mp3\|wav)` | Quiet tick when a button or keyboard shortcut is pressed (`yes`, `no`, `undo`, nav, etc.) |
+| `hover.(ogg\|mp3\|wav)` | Cyber/PS-style "wooo" glide when changing highlight/hover on Main Menu or Category Select |
+| `question.(ogg\|mp3\|wav)` | Subtle cyber prompt tone when a new question appears |
+| `flip.(ogg\|mp3\|wav)` | Glassy card-flip chime played for each staggered win word tile reveal |
 | `guess.(ogg\|mp3\|wav)` | Gentle rising tone during the orb's guessing contraction |
 | `win.(ogg\|mp3\|wav)` | Soft resolve when the secret word is guessed |
 | `lose.(ogg\|mp3\|wav)` | Soft falling tone when attempts run out |

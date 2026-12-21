@@ -8,8 +8,9 @@
     "start": "electron .",
     "icons": "node scripts/generate-icons.js",
     "stage:engine": "node scripts/stage-engine.js",
-    "dist:linux": "npm run stage:engine && electron-builder --linux AppImage --x64",
-    "dist:win": "npm run stage:engine && electron-builder --win portable nsis --x64"
+    "verify:engine": "node scripts/verify-engine.js",
+    "dist:linux": "npm run stage:engine && node scripts/verify-engine.js --platform linux && electron-builder --linux AppImage --x64",
+    "dist:win": "npm run stage:engine && node scripts/verify-engine.js --platform win && electron-builder --win portable nsis --x64"
   },
   "build": {
     "appId": "com.hackception.app",

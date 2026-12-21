@@ -5,6 +5,9 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { app, BrowserWindow, Menu, ipcMain, screen } = require('electron');
 
+// Allow Web Audio to initialize immediately on menu load (desktop app)
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 const APP_NAME = 'Hackception';
 const APP_BG_COLOR = '#070b12';
 const MIN_WINDOW_WIDTH = 960;
@@ -266,14 +269,14 @@ function startEngine() {
   const resolved = resolveEnginePaths();
   const binaryPath = firstExistingFile(resolved.binaryCandidates);
   if (!binaryPath) {
+    const uniqueCandidates = Array.from(new Set(resolved.binaryCandidates));
     const msg = app.isPackaged
-      ? `The bundled game engine was not found at:\n${resolved.expectedBinary}`
+      ? 'The bundled game engine binary was not found. Reinstall the application or verify the packaged resources.'
       : 'Could not find the C++ game engine binary. Build the engine first, then click Restart.';
-    reportEngineError(
-      'Engine Binary Not Found',
-      msg,
-      `Expected path:\n${resolved.expectedBinary}\n\nLooked in:\n${resolved.binaryCandidates.join('\n')}`
-    );
+    const detail = app.isPackaged
+      ? `Expected path:\n${resolved.expectedBinary}`
+      : `Looked in:\n${uniqueCandidates.join('\n')}`;
+    reportEngineError('Engine Binary Not Found', msg, detail);
     return;
   }
 
@@ -291,10 +294,11 @@ function startEngine() {
       windowsHide: true,
     });
   } catch (err) {
+    const codePart = err && err.code ? `Error code: ${err.code}\n` : '';
     reportEngineError(
       'Failed to Start Engine',
-      `Could not launch the game engine at:\n${binaryPath}`,
-      String(err && err.message ? err.message : err)
+      'Could not launch the game engine binary.',
+      `Binary:\n${binaryPath}\n\n${codePart}${String(err && err.message ? err.message : err)}`
     );
     return;
   }
@@ -305,10 +309,12 @@ function startEngine() {
 
   let stdoutBuffer = '';
   let stderrChunks = '';
+  let receivedAnyStdout = false;
 
   proc.stdout.setEncoding('utf8');
   proc.stdout.on('data', (chunk) => {
     if (proc !== engineProc) return;
+    receivedAnyStdout = true;
     stdoutBuffer += chunk;
     const lines = stdoutBuffer.split('\n');
     stdoutBuffer = lines.pop();
@@ -348,10 +354,13 @@ function startEngine() {
   proc.on('error', (err) => {
     if (proc !== engineProc || proc._intentionalStop || isQuitting) return;
     engineProc = null;
+    const codePart = err && err.code ? `Error code: ${err.code}\n` : '';
+    const stderrText = stderrChunks.trim();
+    const stderrPart = stderrText ? `\n\nStderr:\n${stderrText}` : '';
     reportEngineError(
       'Failed to Start Engine',
-      `Could not start the game engine at:\n${binaryPath}`,
-      String(err && err.message ? err.message : err)
+      'Could not start the game engine binary.',
+      `Binary:\n${binaryPath}\n\n${codePart}${String(err && err.message ? err.message : err)}${stderrPart}`
     );
   });
 
@@ -361,14 +370,15 @@ function startEngine() {
     if (proc._intentionalStop || isQuitting) return;
 
     const reason = signal ? `signal ${signal}` : `exit code ${code}`;
-    const detail = stderrChunks.trim()
-      ? `Binary: ${binaryPath}\nProcess exited (${reason}).\n${stderrChunks.trim()}`
-      : `Binary: ${binaryPath}\nProcess exited unexpectedly (${reason}).`;
-    reportEngineError(
-      'Engine Disconnected',
-      'The game engine stopped unexpectedly. Click Restart to try again.',
-      detail
-    );
+    const stderrText = stderrChunks.trim();
+    const stderrPart = stderrText ? `\nStderr:\n${stderrText}` : '\nStderr: (none)';
+    const failedAtStartup = !receivedAnyStdout;
+    const title = failedAtStartup ? 'Failed to Start Engine' : 'Engine Disconnected';
+    const message = failedAtStartup
+      ? 'The game engine binary was found, but failed to launch.'
+      : 'The game engine stopped unexpectedly. Click Restart to try again.';
+    const detail = `Binary:\n${binaryPath}\n\nExited with: ${reason}${stderrPart}`;
+    reportEngineError(title, message, detail);
   });
 
   sendToRenderer('engine:ready', { binaryPath, dataDir });
@@ -635,7 +645,7 @@ function createWindow(opts) {
 
 // IPC handlers
 function discoverAudioOverrides() {
-  const sfxNames = ['tick', 'guess', 'win', 'lose'];
+  const sfxNames = ['tick', 'hover', 'question', 'flip', 'guess', 'win', 'lose'];
   const sfxExts = ['.ogg', '.mp3', '.wav'];
   const musicExts = ['.ogg', '.mp3'];
   const sfxDir = path.join(__dirname, 'assets', 'sfx');

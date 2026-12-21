@@ -1664,6 +1664,14 @@ body {
 
 .panel--warn {
   border-color: rgba(242, 193, 78, 0.45);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.panel--warn .panel-body {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .panel-body {
@@ -2188,9 +2196,13 @@ body {
 }
 
 .error-detail {
+  box-sizing: border-box;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   max-height: 160px;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   margin: 0;
   padding: 12px;
   text-align: left;
@@ -2198,6 +2210,7 @@ body {
   font-size: 0.78rem;
   line-height: 1.45;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   word-break: break-word;
   color: var(--text);
   background: var(--bg);

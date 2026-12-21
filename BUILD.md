@@ -31,9 +31,18 @@ sudo dnf install gcc-c++ cmake
 ```
 
 ### Windows (`portable` + `nsis`, x64)
-- **CMake:** 3.14+ (on `PATH`), **and** either:
-  - **Visual Studio 2022 / Build Tools for Visual Studio** ("Desktop development with C++") — linked with static CRT (`/MT`), **or**
-  - **MSYS2 MinGW-w64 (UCRT64)** `g++` on `PATH` — linked with `-static` so no extra MinGW DLLs are required.
+- **Node.js:** v20 LTS or newer (v22 LTS recommended) with `npm` on `PATH`
+- **CMake:** 3.14+ on `PATH`, **and** either:
+  - **Visual Studio 2022 / Build Tools for Visual Studio** with the **"Desktop development with C++"** workload — linked with static CRT (`/MT`), **or**
+  - **MSYS2 MinGW-w64 (UCRT64)** with `g++` on `PATH` (e.g. `C:\msys64\ucrt64\bin`) — linked with `-static` so no extra MinGW DLLs are required.
+
+Verify the required tools are visible on `PATH` before building:
+```powershell
+node --version
+npm --version
+cmake --version   # optional if using g++ directly
+g++ --version     # required if not using MSVC via CMake
+```
 
 ---
 
@@ -60,10 +69,15 @@ npm run dist:linux
 
 What this runs:
 1. `npm run stage:engine` (`node scripts/stage-engine.js`): builds the C++ engine for Linux
-   (using `cmake` if installed, otherwise `g++ -std=c++11 -O2 -Wall -Wextra`), copies `game` into
+   (using `cmake` if installed, otherwise `g++ -std=c++11 -O2 -Wall -Wextra`), prints the compiler
+   used and the full path of the binary produced, copies `game` into
    `app/resources/engine/game` with mode `0755`, and copies `data/` into `app/resources/engine/data/`.
-2. `electron-builder --linux AppImage --x64`: packages the app and ensures `resources/engine/game`
-   keeps its executable bit (`scripts/after-pack.js`).
+   Fails immediately with a non-zero exit code if no compiler is found or the build fails.
+2. `node scripts/verify-engine.js --platform linux`: confirms `app/resources/engine/game` exists
+   and is non-empty, and that `data/` contains every category file declared in `src/wordbank.cpp`.
+3. `electron-builder --linux AppImage --x64`: packages the app and runs `scripts/after-pack.js`,
+   which confirms the same files exist inside the packed `resources/engine/`, prints the file list,
+   and ensures `resources/engine/game` keeps its executable bit (`0755`).
 
 **Output artifact:**
 - `app/dist/Hackception-0.1.0-linux-x86_64.AppImage`
@@ -102,24 +116,52 @@ chmod +x app/dist/Hackception-0.1.0-linux-x86_64.AppImage
 
 ## 3. Build for Windows (`portable` + `nsis`)
 
-Run on a Windows x64 machine (PowerShell or Command Prompt) from `app/`:
+Run on a Windows x64 machine (PowerShell or Command Prompt) in order:
 
 ```powershell
+# 1. Install Electron dependencies
+cd app
+npm ci
+
+# 2. Build, verify, and package both portable and NSIS executables
 npm run dist:win
 ```
 
-What this runs:
+What `npm run dist:win` runs (stopping immediately on any failure):
 1. `npm run stage:engine` (`node scripts/stage-engine.js`): builds `game.exe` statically
    (via CMake with `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded` for MSVC, or falling back to
-   `g++ -std=c++11 -O2 -Wall -Wextra -static` for MinGW so no runtime DLLs are needed), copies
-   `game.exe` into `app\resources\engine\game.exe`, and copies `data\` into
-   `app\resources\engine\data\`.
-2. `electron-builder --win portable nsis --x64`: produces both a single-file portable executable
-   and an NSIS installer.
+   `g++ -std=c++11 -O2 -Wall -Wextra -static` for MinGW so no runtime DLLs are needed), prints
+   the compiler used and the full path of `game.exe`, copies it into
+   `app\resources\engine\game.exe`, and copies `data\` into `app\resources\engine\data\`.
+   If no compiler is found or the build fails, the script exits non-zero and packaging does not run.
+2. `node scripts/verify-engine.js --platform win`: confirms `app\resources\engine\game.exe` exists
+   and is non-empty, and that `data\` contains every category file declared in `src\wordbank.cpp`.
+3. `electron-builder --win portable nsis --x64`: packages both targets and runs
+   `scripts/after-pack.js`, which verifies the same files exist inside the packed
+   `resources\engine\` directory and prints the list of files found.
+
+To re-verify the staged engine directory on its own:
+```powershell
+npm run verify:engine -- --platform win
+```
 
 **Output artifacts:**
+- `app\dist\Hackception-0.1.0-win-x64-setup.exe` (NSIS installer — **recommended for demos**)
 - `app\dist\Hackception-0.1.0-win-x64-portable.exe` (standalone portable build)
-- `app\dist\Hackception-0.1.0-win-x64-setup.exe` (NSIS installer)
+
+> **Note (Windows Defender & unsigned executables):**
+> The packaged Windows builds are not code-signed, and Windows Defender may flag or quarantine
+> an unsigned native binary (`game.exe`). The **portable** build re-extracts the app and
+> `resources\engine\game.exe` into a new `%TEMP%` folder on every launch, which increases the
+> chance of a false-positive quarantine or slow startup. For demos, **use the NSIS installer**
+> (`Hackception-0.1.0-win-x64-setup.exe`), which installs once to
+> `%LOCALAPPDATA%\Programs\Hackception`.
+>
+> If the app shows **"Engine Binary Not Found"** after launch or `game.exe` disappears:
+> 1. Open **Windows Security** → **Virus & threat protection** → **Protection history**.
+> 2. Look for a recent blocked or quarantined entry referencing `game.exe` or `Hackception`.
+> 3. If it is your build, select the entry and review/restore it (or add an exclusion for the
+>    installed folder `%LOCALAPPDATA%\Programs\Hackception` during the demo).
 
 ### Manual C++ engine build on Windows (optional)
 
@@ -130,6 +172,7 @@ cmake -S . -B build-release -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNT
 cmake --build build-release --config Release
 cd app
 node scripts/stage-engine.js --skip-build
+node scripts/verify-engine.js --platform win
 npx electron-builder --win portable nsis --x64
 ```
 
@@ -139,6 +182,7 @@ With MSYS2 MinGW-w64 (static):
 g++ -std=c++11 -O2 -Wall -Wextra -static src/*.cpp -o game.exe
 cd app
 node scripts/stage-engine.js --skip-build
+node scripts/verify-engine.js --platform win
 npx electron-builder --win portable nsis --x64
 ```
 

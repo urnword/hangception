@@ -207,7 +207,7 @@
   let wordInfoActiveOptionIndex = -1;
   let wordInfoListboxOpen = false;
 
-  // Helper tutorial state (dismissal flag only may be stored in localStorage)
+  // Helper tutorial state (in-memory per app session; shows again on every new launch)
   let helperTutorialOpen = false;
   let helperTutorialShownAt = 0;
   let helperTutorialDelayTimer = null;
@@ -215,6 +215,13 @@
   let helperTutorialPersistOnDismiss = true;
   let helperTutorialReturnFocusEl = null;
   let helperTutorialSavedTabIndexes = [];
+
+  // Clear any legacy persisted dismissal flag so the tutorial shows on each new session
+  try {
+    window.localStorage.removeItem(HELPER_TUTORIAL_STORAGE_KEY);
+  } catch (_) {
+    // ignore storage errors
+  }
 
   // Persistent tile row slot pool (never removed from DOM)
   let tileSlotEntries = [];
@@ -266,25 +273,11 @@
 
   // ---- Helper drawer (pure UI, in-memory word only, never touches engine or game state) ----
   function isHelperTutorialDismissed() {
-    if (helperTutorialSessionDismissed) return true;
-    try {
-      return window.localStorage.getItem(HELPER_TUTORIAL_STORAGE_KEY) === 'true';
-    } catch (_) {
-      return false;
-    }
+    return helperTutorialSessionDismissed;
   }
 
   function setHelperTutorialDismissedFlag(dismissed) {
     helperTutorialSessionDismissed = Boolean(dismissed);
-    try {
-      if (dismissed) {
-        window.localStorage.setItem(HELPER_TUTORIAL_STORAGE_KEY, 'true');
-      } else {
-        window.localStorage.removeItem(HELPER_TUTORIAL_STORAGE_KEY);
-      }
-    } catch (_) {
-      // Storage unavailable; fall back to in-memory flag for this launch
-    }
   }
 
   function cancelHelperTutorialTimer() {
@@ -353,11 +346,6 @@
 
     helperTutorialBackdropEl.classList.add('is-open');
     helperTutorialBackdropEl.setAttribute('aria-hidden', 'false');
-
-    if (!opts.skipFocus && btnHelperTutorialDismiss) {
-      void helperTutorialBackdropEl.offsetWidth;
-      btnHelperTutorialDismiss.focus();
-    }
   }
 
   function closeHelperTutorial(options) {
@@ -376,7 +364,10 @@
       helperTutorialBackdropEl.classList.remove('is-open');
       helperTutorialBackdropEl.setAttribute('aria-hidden', 'true');
     }
-    if (btnHelperTutorialDismiss) btnHelperTutorialDismiss.tabIndex = -1;
+    if (btnHelperTutorialDismiss) {
+      btnHelperTutorialDismiss.blur();
+      btnHelperTutorialDismiss.tabIndex = -1;
+    }
     setGameBehindTutorialInert(false);
 
     if (opts.returnFocus !== false && currentScreen === 'game') {
@@ -1030,11 +1021,16 @@
     syncDebugUI();
   }
 
-  function updateMenuSelection(index) {
+  function updateMenuSelection(index, opts) {
     const len = menuButtons.length;
+    const prev = menuSelectedIndex;
     menuSelectedIndex = ((index % len) + len) % len;
     for (let i = 0; i < len; i++) {
       menuButtons[i].classList.toggle('btn--accent', i === menuSelectedIndex);
+    }
+    if (opts && opts.playSound && currentScreen === 'menu' && menuSelectedIndex !== prev) {
+      audio.unlock();
+      audio.play('hover');
     }
   }
 
@@ -1049,7 +1045,7 @@
         document.activeElement.blur();
       }
       if (menuNavEl) menuNavEl.classList.add('is-kb-nav');
-      updateMenuSelection(menuSelectedIndex + 1);
+      updateMenuSelection(menuSelectedIndex + 1, { playSound: true });
       return;
     }
 
@@ -1059,7 +1055,7 @@
         document.activeElement.blur();
       }
       if (menuNavEl) menuNavEl.classList.add('is-kb-nav');
-      updateMenuSelection(menuSelectedIndex - 1);
+      updateMenuSelection(menuSelectedIndex - 1, { playSound: true });
       return;
     }
 
@@ -1075,18 +1071,22 @@
     const key = event.key.toLowerCase();
     if (key === 'p') {
       event.preventDefault();
+      playShortcutTick();
       updateMenuSelection(0);
       openCategoriesScreen();
     } else if (key === 'r') {
       event.preventDefault();
+      playShortcutTick();
       updateMenuSelection(1);
       showScreen('rules');
     } else if (key === 'd') {
       event.preventDefault();
+      playShortcutTick();
       updateMenuSelection(2);
       openDictionaryScreen();
     } else if (key === 'q') {
       event.preventDefault();
+      playShortcutTick();
       updateMenuSelection(3);
       window.orb.exitApp();
     }
@@ -1104,15 +1104,20 @@
     menuKeydownAttached = false;
   }
 
-  function updateCategorySelection(index) {
+  function updateCategorySelection(index, opts) {
     const len = categoryCards.length;
     if (len === 0) {
       categorySelectedIndex = 0;
       return;
     }
+    const prev = categorySelectedIndex;
     categorySelectedIndex = ((index % len) + len) % len;
     for (let i = 0; i < len; i++) {
       categoryCards[i].classList.toggle('is-selected', i === categorySelectedIndex);
+    }
+    if (opts && opts.playSound && currentScreen === 'categories' && categorySelectedIndex !== prev) {
+      audio.unlock();
+      audio.play('hover');
     }
   }
 
@@ -1123,6 +1128,7 @@
 
     if (event.key === 'Escape') {
       event.preventDefault();
+      playShortcutTick();
       backToMenu();
       return;
     }
@@ -1135,7 +1141,7 @@
         document.activeElement.blur();
       }
       categoryListEl.classList.add('is-kb-nav');
-      updateCategorySelection(categorySelectedIndex + 1);
+      updateCategorySelection(categorySelectedIndex + 1, { playSound: true });
       return;
     }
 
@@ -1145,7 +1151,7 @@
         document.activeElement.blur();
       }
       categoryListEl.classList.add('is-kb-nav');
-      updateCategorySelection(categorySelectedIndex - 1);
+      updateCategorySelection(categorySelectedIndex - 1, { playSound: true });
       return;
     }
 
@@ -2128,13 +2134,13 @@
       const syncHover = () => {
         categoryListEl.classList.remove('is-kb-nav');
         if (categorySelectedIndex !== idx) {
-          updateCategorySelection(idx);
+          updateCategorySelection(idx, { playSound: true });
         }
       };
       card.addEventListener('mouseenter', syncHover);
       card.addEventListener('mousemove', syncHover);
       card.addEventListener('focus', () => {
-        updateCategorySelection(idx);
+        updateCategorySelection(idx, { playSound: true });
       });
 
       card.addEventListener('click', () => {
@@ -2312,6 +2318,15 @@
 
     const startMs = performance.now();
     const stepMs = Math.min(26, Math.max(12, Math.floor(720 / full.length)));
+    const hasQuestionOverride =
+      typeof audio.getOverrides === 'function' &&
+      audio.getOverrides().loadedSfx.includes('question');
+    let lastPipAt = 0;
+    let pipStep = 0;
+
+    if (turnKind === 'question' && hasQuestionOverride) {
+      audio.play('question');
+    }
 
     typewriterTimer = setInterval(() => {
       index += 1;
@@ -2325,9 +2340,15 @@
 
       const ch = full[index - 1] || ' ';
       const isPauseChar = /[\s,.;:?!]/.test(ch);
-      const t = (performance.now() - startMs) / 1000;
+      const nowMs = performance.now();
+      const t = (nowMs - startMs) / 1000;
       const wave = 0.40 + 0.22 * Math.sin(t * 13.0) + 0.14 * Math.sin(t * 21.5 + 0.8);
       orb.setSpeak(isPauseChar ? wave * 0.2 : Math.max(0.12, Math.min(0.78, wave)));
+
+      if (turnKind === 'question' && !hasQuestionOverride && !isPauseChar && nowMs - lastPipAt >= 52) {
+        lastPipAt = nowMs;
+        audio.play('question', pipStep++);
+      }
     }, stepMs);
   }
 
@@ -2596,6 +2617,7 @@
           const card = resultTilePool[i].el;
           scheduleResultTimer(() => {
             card.classList.add('is-known');
+            audio.play('flip', i);
           }, i * staggerMs);
         }
       }
@@ -2727,13 +2749,13 @@
     const syncHover = () => {
       if (menuNavEl) menuNavEl.classList.remove('is-kb-nav');
       if (menuSelectedIndex !== idx) {
-        updateMenuSelection(idx);
+        updateMenuSelection(idx, { playSound: true });
       }
     };
     btn.addEventListener('mouseenter', syncHover);
     btn.addEventListener('mousemove', syncHover);
     btn.addEventListener('focus', () => {
-      updateMenuSelection(idx);
+      updateMenuSelection(idx, { playSound: true });
     });
   });
 
@@ -2763,29 +2785,82 @@
   btnRulesBack.addEventListener('click', () => showScreen('menu'));
 
   // Game actions
-  function answerYes() {
+  function answerYes(event) {
     if (currentScreen !== 'game' || waitingForEngine) return;
     gameNoticeEl.textContent = '';
     wrongGuessPending = false;
-    audio.play('tick', 'yes');
+    if (!event || event.type !== 'click') {
+      audio.play('tick', 'yes');
+    }
     sendCommand({ cmd: 'answer', value: true }, { withThinking: true });
   }
 
-  function answerNo() {
+  function answerNo(event) {
     if (currentScreen !== 'game' || waitingForEngine) return;
     gameNoticeEl.textContent = '';
     wrongGuessPending = activeTurnKind === 'guess';
-    audio.play('tick', 'no');
+    if (!event || event.type !== 'click') {
+      audio.play('tick', 'no');
+    }
     sendCommand({ cmd: 'answer', value: false }, { withThinking: true });
   }
 
-  function doUndo() {
+  function doUndo(event) {
     if (currentScreen !== 'game' || waitingForEngine) return;
     gameNoticeEl.textContent = '';
     wrongGuessPending = false;
-    audio.play('tick');
+    if (!event || event.type !== 'click') {
+      audio.play('tick');
+    }
     sendCommand({ cmd: 'undo' });
   }
+
+  // Global UI button tick: plays immediately on pointerdown (no release delay),
+  // and on click for keyboard/programmatic activations without double-playing.
+  let lastPointerTickBtn = null;
+  let lastPointerTickAt = 0;
+
+  function getButtonTickVariant(btn) {
+    if (btn === btnYes) return 'yes';
+    if (btn === btnNo) return 'no';
+    return undefined;
+  }
+
+  function playShortcutTick(variant) {
+    audio.unlock();
+    audio.play('tick', variant);
+  }
+
+  function getTickableButton(target) {
+    const btn = target && target.closest ? target.closest('button') : null;
+    if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return null;
+    if (btn.hasAttribute('data-sound')) return null;
+    if (btn === btnYes || btn === btnNo || btn === btnUndo) {
+      if (currentScreen !== 'game' || waitingForEngine) return null;
+    }
+    return btn;
+  }
+
+  document.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    const btn = getTickableButton(event.target);
+    if (!btn) return;
+    audio.unlock();
+    audio.play('tick', getButtonTickVariant(btn));
+    lastPointerTickBtn = btn;
+    lastPointerTickAt = performance.now();
+  }, true);
+
+  document.addEventListener('click', (event) => {
+    const btn = getTickableButton(event.target);
+    if (!btn) return;
+    if (btn === lastPointerTickBtn && performance.now() - lastPointerTickAt < 600) {
+      lastPointerTickBtn = null;
+      return;
+    }
+    audio.unlock();
+    audio.play('tick', getButtonTickVariant(btn));
+  }, true);
 
   function backToMenu() {
     const leavingResult = currentScreen === 'result';
@@ -3500,6 +3575,9 @@
     const soundTests = [
       { id: 'ambient', label: 'ambient (toggle)', action: () => audio.toggleAmbient() },
       { id: 'tick', label: 'tick', action: () => audio.play('tick') },
+      { id: 'hover', label: 'hover', action: () => audio.play('hover') },
+      { id: 'question', label: 'question', action: () => audio.play('question') },
+      { id: 'flip', label: 'flip', action: () => audio.play('flip', 0) },
       { id: 'guess', label: 'guess', action: () => audio.play('guess') },
       { id: 'win', label: 'win', action: () => audio.play('win') },
       { id: 'lose', label: 'lose', action: () => audio.play('lose') },
@@ -3964,7 +4042,8 @@
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        closeHelperTutorial({ returnFocus: true });
+        playShortcutTick();
+        closeHelperTutorial({ returnFocus: false });
         return;
       }
       if (event.key === 'Enter' || event.key === ' ') {
@@ -3973,7 +4052,8 @@
         if (performance.now() - helperTutorialShownAt < HELPER_TUTORIAL_GUARD_MS) {
           return;
         }
-        closeHelperTutorial({ returnFocus: true });
+        playShortcutTick();
+        closeHelperTutorial({ returnFocus: false });
         return;
       }
       event.preventDefault();
@@ -3988,6 +4068,7 @@
       if (event.key === 'Escape') {
         if (currentScreen === 'dictionary') {
           event.preventDefault();
+          playShortcutTick();
           if (dictSearchEl.value !== '') {
             dictSearchEl.value = '';
             renderDictionaryWords();
@@ -3997,6 +4078,7 @@
           }
         } else if (currentScreen === 'game' && wordInfoPanelOpen) {
           event.preventDefault();
+          playShortcutTick();
           if (wordInfoListboxOpen) {
             closeWordInfoListbox();
           } else {
@@ -4011,13 +4093,20 @@
 
     if (key === 'm') {
       event.preventDefault();
-      audio.toggleMute();
+      if (audio.isMuted()) {
+        audio.toggleMute();
+        playShortcutTick();
+      } else {
+        playShortcutTick();
+        audio.toggleMute();
+      }
       return;
     }
 
     if (currentScreen === 'game') {
       if (key === 'h') {
         event.preventDefault();
+        playShortcutTick();
         toggleWordInfoPanel();
       } else if (key === 'y') {
         event.preventDefault();
@@ -4030,9 +4119,11 @@
         doUndo();
       } else if (key === 'i') {
         event.preventDefault();
+        playShortcutTick();
         toggleStatusLine();
       } else if (event.key === 'Escape') {
         event.preventDefault();
+        playShortcutTick();
         if (wordInfoListboxOpen) {
           closeWordInfoListbox();
         } else if (wordInfoPanelOpen) {
@@ -4046,6 +4137,7 @@
       (currentScreen === 'dictionary' || currentScreen === 'rules')
     ) {
       event.preventDefault();
+      playShortcutTick();
       backToMenu();
     }
   });
