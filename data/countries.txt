@@ -113,3 +113,6 @@ maldives,3
 paraguay,3
 guatemala,3
 czechia,3
+taiwan,2
+brunei,3
+laos,3

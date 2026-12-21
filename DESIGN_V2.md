@@ -72,7 +72,7 @@ Drive it with four values, all in the range 0 to 1, eased smoothly:
 |---|---|---|
 | `focus` | knowledge | 0 = wide diffuse cloud, noisy, dim; 1 = tight dense sphere, calm, bright |
 | `energy` | activity | speed of rotation and noise movement |
-| `speak` | voice amplitude | radial pulse of the whole orb (real audio level if TTS plays, otherwise a gentle simulated envelope while text types) |
+| `speak` | simulated envelope | gentle radial pulse of the whole orb while question text types out |
 | `strain` | danger | slight instability and the accent shifting toward `--warn` as attempts run out |
 
 `focus` comes from `candidatesLeft`: let `start` = `candidatesLeft` on the first turn of the game,
@@ -85,7 +85,7 @@ candidate left, focus is 1. `strain` rises when `attemptsLeft <= 3`.
 |---|---|---|
 | `idle` | menu | slow breathing, low energy, mid focus |
 | `thinking` | pause before each new question (500-800 ms, display-only) | energy up, particles swirl faster, focus dips slightly |
-| `asking` | question typing out | `speak` pulses with the text or voice |
+| `asking` | question typing out | `speak` pulses while text types |
 | `waiting` | awaiting the player's answer | calm, small breathing, focus from candidates |
 | `guessing` | `kind == "guess"` | the orb contracts to a tight bright core over about 1 s, holds, then relaxes |
 | `win` | `result == "won"` | contracts to a bright point, then releases one clean expanding ring ripple, then calm |
@@ -157,29 +157,15 @@ when guessing, and a soft resolve on win and lose. Prefer real files in assets/s
 (override system), with Web Audio synthesis as the fallback. Mute toggle on `M`, persisted. Nothing
 plays before the first user interaction.
 
-## 11. Optional: TTS (the orb "speaks")
+## 11. TTS — Dropped: not part of the project
 
-Goal: the orb pulses with a real voice level when asking a question.
-
-- **Pre-render, don't synthesize at runtime.** The engine asks a finite set of question strings.
-  A dev script lists every distinct question text (read from the C++ source or run simulated
-  games), and a tool under `/tools` generates one audio clip per text with a good TTS
-  (offline Piper or an online service), saved as `assets/voice/<hash>.ogg` with a
-  `manifest.json` mapping text to file. The app never calls the network.
-- **Playback:** `audio.js` plays the clip through Web Audio with an AnalyserNode and feeds the
-  level into `speak`. The typewriter timing follows the clip length.
-- **Fallback:** if a clip is missing, use `speechSynthesis` if a voice exists, otherwise stay
-  silent and use a simulated envelope. Never block the game waiting for voice.
-- A voice toggle (`V` key) is separate from the effects mute. Default off for the first launch
-  is acceptable.
-- Linux note: `speechSynthesis` is unreliable in AppImage builds, which is another reason to
-  pre-render clips.
+Spoken voice / TTS was considered and cut from the project.
 
 ## 12. Build phases (V2)
 
 - **R1:** replace the visuals. New orb with focus mapping, new palette and type, layout,
   restyled tiles and strip, removal of the old character art and effects.
 - **R2:** attempt ring, win/lose/inconsistent orb behaviours, status line.
-- **R3:** voice copy, sound, optional TTS.
+- **R3:** voice copy, sound.
 - **R4:** menu, rules and dictionary screens in the new style, transitions, then packaging
   (DESIGN.md Phase 5).

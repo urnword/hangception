@@ -13,7 +13,7 @@
 
   const DEFAULT_VOLUME = 0.7;
   const AMBIENT_SYNTH_GAIN = 0.095;
-  const AMBIENT_FILE_GAIN = 0.24;
+  const AMBIENT_FILE_GAIN = 0.12;
 
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
 
@@ -31,12 +31,14 @@
   let ambientNodes = null;
   let ambientStopTimer = null;
 
-  // Override URLs (from main process fs check) and decoded AudioBuffers
+  // Override URLs (from main process fs check) and decoded AudioBuffers / streaming ambient element
   let overrideUrls = { sfx: {}, ambient: null };
-  let overridesFetched = false;
+  let overridesPromise = null;
   const decodedSfx = Object.create(null);
   const synthTickBuffers = Object.create(null);
-  let decodedAmbient = null;
+  let ambientEl = null;
+  let ambientMediaSource = null;
+  let ambientFileFailed = false;
   let decodingStarted = false;
 
   const changeListeners = new Set();
@@ -124,9 +126,7 @@
     if (!ctx || decodingStarted) return;
     decodingStarted = true;
 
-    if (!overridesFetched) {
-      await fetchOverrideManifest();
-    }
+    await fetchOverrideManifest();
 
     const jobs = [];
     for (const [name, url] of Object.entries(overrideUrls.sfx || {})) {
@@ -137,37 +137,58 @@
       );
     }
 
-    if (overrideUrls.ambient) {
-      jobs.push(
-        fetchAndDecode(overrideUrls.ambient).then((buf) => {
-          if (buf) {
-            decodedAmbient = buf;
-            // If ambient is already playing synth, smoothly switch to the override file
-            if (ambientNodes && ambientNodes.kind === 'synth') {
-              teardownAmbientNodes();
-              syncAmbient();
-            }
-          }
-        })
-      );
+    // Stream ambient file via HTMLAudioElement so even long tracks start instantly with low RAM
+    if (overrideUrls.ambient && !ambientEl && !ambientFileFailed) {
+      setupAmbientElement(overrideUrls.ambient);
+      if (ambientNodes && ambientNodes.kind === 'synth') {
+        teardownAmbientNodes();
+        syncAmbient();
+      }
     }
 
     await Promise.all(jobs);
   }
 
-  async function fetchOverrideManifest() {
-    overridesFetched = true;
-    if (!window.orb || typeof window.orb.getAudioOverrides !== 'function') return;
-    try {
-      const discovered = await window.orb.getAudioOverrides();
-      if (discovered && typeof discovered === 'object') {
-        overrideUrls = {
-          sfx: discovered.sfx && typeof discovered.sfx === 'object' ? discovered.sfx : {},
-          ambient: typeof discovered.ambient === 'string' ? discovered.ambient : null,
-        };
+  function fetchOverrideManifest() {
+    if (overridesPromise) return overridesPromise;
+    overridesPromise = (async () => {
+      if (!window.orb || typeof window.orb.getAudioOverrides !== 'function') return;
+      try {
+        const discovered = await window.orb.getAudioOverrides();
+        if (discovered && typeof discovered === 'object') {
+          overrideUrls = {
+            sfx: discovered.sfx && typeof discovered.sfx === 'object' ? discovered.sfx : {},
+            ambient: typeof discovered.ambient === 'string' ? discovered.ambient : null,
+          };
+        }
+      } catch (_) {
+        // keep default empty override map
       }
+    })();
+    return overridesPromise;
+  }
+
+  function setupAmbientElement(url) {
+    if (ambientEl || ambientFileFailed) return;
+    try {
+      const el = new Audio();
+      el.src = url;
+      el.loop = true;
+      el.preload = 'auto';
+      el.addEventListener('error', () => {
+        ambientFileFailed = true;
+        if (ambientNodes && ambientNodes.kind === 'file') {
+          teardownAmbientNodes();
+          syncAmbient();
+        }
+      });
+      ambientEl = el;
+      ambientMediaSource = ctx.createMediaElementSource(el);
+      ambientMediaSource.connect(ambientGain);
     } catch (_) {
-      // keep default empty override map
+      ambientFileFailed = true;
+      ambientEl = null;
+      ambientMediaSource = null;
     }
   }
 
@@ -175,6 +196,14 @@
     if (!ambientNodes) return;
     const nodes = ambientNodes;
     ambientNodes = null;
+    if (nodes.kind === 'file' && ambientEl) {
+      try {
+        ambientEl.pause();
+      } catch (_) {
+        // already paused
+      }
+      return;
+    }
     for (const node of nodes.stoppables) {
       try {
         node.stop();
@@ -194,17 +223,23 @@
   function startAmbientNodes() {
     if (!ctx || !ambientGain || ambientNodes) return;
 
-    if (decodedAmbient) {
-      const src = ctx.createBufferSource();
-      src.buffer = decodedAmbient;
-      src.loop = true;
-      src.connect(ambientGain);
-      src.start();
+    if (ambientEl && !ambientFileFailed) {
       ambientNodes = {
         kind: 'file',
-        stoppables: [src],
-        disconnectables: [src],
+        stoppables: [],
+        disconnectables: [],
       };
+      const playPromise = ambientEl.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // Fall back to synth ambient if file playback is blocked or fails
+          if (ambientNodes && ambientNodes.kind === 'file') {
+            ambientFileFailed = true;
+            ambientNodes = null;
+            startAmbientNodes();
+          }
+        });
+      }
       return;
     }
 
@@ -765,7 +800,7 @@
       sfx: { ...overrideUrls.sfx },
       ambient: overrideUrls.ambient,
       loadedSfx: Object.keys(decodedSfx),
-      loadedAmbient: Boolean(decodedAmbient),
+      loadedAmbient: Boolean(ambientEl && !ambientFileFailed),
     };
   }
 

@@ -615,7 +615,7 @@ body {
 }
 
 /* ================================================================
-   GAME SCREEN — Orb Glow, Waveform, Question, Tiles, A-Z Strip, Controls, Status Line
+   GAME SCREEN — Orb Glow, Question, Tiles, A-Z Strip, Controls, Status Line
    ================================================================ */
 
 .screen--game {
@@ -638,79 +638,6 @@ body {
 .screen--game > * {
   position: relative;
   z-index: 1;
-}
-
-/* Presentational voice/audio waveform slot (idle by default) */
-.voice-waveform {
-  --audio-level: 0;
-  height: 18px;
-  margin-top: -6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  flex-shrink: 0;
-  pointer-events: none;
-  opacity: 0.36;
-  transition: opacity 220ms ease;
-}
-
-.voice-waveform__bar {
-  width: 2.5px;
-  height: 4px;
-  border-radius: 2px;
-  background: #4FD1C5;
-  transform-origin: center;
-  transition: height 120ms ease, background-color 180ms ease, box-shadow 180ms ease;
-}
-
-.voice-waveform__bar:nth-child(2),
-.voice-waveform__bar:nth-child(6) {
-  height: 6px;
-}
-
-.voice-waveform__bar:nth-child(3),
-.voice-waveform__bar:nth-child(5) {
-  height: 8px;
-}
-
-.voice-waveform__bar:nth-child(4) {
-  height: 10px;
-}
-
-.voice-waveform[data-speaking='true'],
-.voice-waveform.is-speaking {
-  opacity: 0.92;
-}
-
-.voice-waveform[data-speaking='true'] .voice-waveform__bar,
-.voice-waveform.is-speaking .voice-waveform__bar {
-  box-shadow: 0 0 8px rgba(79, 209, 197, 0.55);
-  animation: waveform-pulse 900ms ease-in-out infinite;
-}
-
-.voice-waveform[data-speaking='true'] .voice-waveform__bar:nth-child(1),
-.voice-waveform.is-speaking .voice-waveform__bar:nth-child(1) { animation-delay: 0ms; }
-.voice-waveform[data-speaking='true'] .voice-waveform__bar:nth-child(2),
-.voice-waveform.is-speaking .voice-waveform__bar:nth-child(2) { animation-delay: 120ms; }
-.voice-waveform[data-speaking='true'] .voice-waveform__bar:nth-child(3),
-.voice-waveform.is-speaking .voice-waveform__bar:nth-child(3) { animation-delay: 240ms; }
-.voice-waveform[data-speaking='true'] .voice-waveform__bar:nth-child(4),
-.voice-waveform.is-speaking .voice-waveform__bar:nth-child(4) { animation-delay: 80ms; }
-.voice-waveform[data-speaking='true'] .voice-waveform__bar:nth-child(5),
-.voice-waveform.is-speaking .voice-waveform__bar:nth-child(5) { animation-delay: 200ms; }
-.voice-waveform[data-speaking='true'] .voice-waveform__bar:nth-child(6),
-.voice-waveform.is-speaking .voice-waveform__bar:nth-child(6) { animation-delay: 320ms; }
-.voice-waveform[data-speaking='true'] .voice-waveform__bar:nth-child(7),
-.voice-waveform.is-speaking .voice-waveform__bar:nth-child(7) { animation-delay: 160ms; }
-
-@keyframes waveform-pulse {
-  0%, 100% {
-    transform: scaleY(0.45);
-  }
-  50% {
-    transform: scaleY(calc(1.1 + var(--audio-level) * 0.9));
-  }
 }
 
 /* ================================================================

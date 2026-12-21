@@ -11,8 +11,16 @@ int    wordCount = 0;
 // THE CATEGORY TABLE. To add a category: add one line here and one file in data/.
 // Each line is { display name, data file name }.
 static string categoryTable[][2] = {
-    { "Fruits",    "fruits.txt"    },
-    { "Countries", "countries.txt" },
+    { "Fruits",          "fruits.txt"         },
+    { "Countries",       "countries.txt"      },
+    { "Animals",         "animals.txt"        },
+    { "Food & Drinks",   "food_drinks.txt"    },
+    { "Jobs",            "jobs.txt"           },
+    { "Sports",          "sports.txt"         },
+    { "Vegetables",      "vegetables.txt"     },
+    { "Tech Brands",     "tech_brands.txt"    },
+    { "Vehicle Brands",  "vehicle_brands.txt" },
+    { "Apps & Websites", "apps_websites.txt"  },
 };
 static const int CATEGORY_COUNT = sizeof(categoryTable) / sizeof(categoryTable[0]);
 

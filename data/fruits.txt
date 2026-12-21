@@ -63,3 +63,11 @@ yuzu,3
 jujube,3
 breadfruit,3
 cherimoya,3
+blackcurrant,3
+calamansi,3
+cempedak,3
+langsat,3
+physalis,3
+redcurrant,3
+salak,3
+sapodilla,3

@@ -1121,6 +1121,42 @@
     }
   }
 
+  function findVerticalCategoryIndex(currentIdx, dir) {
+    if (categoryCards.length <= 1) return currentIdx;
+    const rects = categoryCards.map((card) => card.getBoundingClientRect());
+    const cur = rects[currentIdx];
+    const curCenterX = cur.left + cur.width / 2;
+
+    const rows = [];
+    rects.forEach((r, idx) => {
+      const cy = r.top + r.height / 2;
+      let row = rows.find((g) => Math.abs(g.centerY - cy) < Math.max(r.height, 24) * 0.5);
+      if (!row) {
+        row = { centerY: cy, items: [] };
+        rows.push(row);
+      }
+      row.items.push({ idx, centerX: r.left + r.width / 2 });
+    });
+    rows.sort((a, b) => a.centerY - b.centerY);
+
+    if (rows.length <= 1) return currentIdx;
+
+    const curRowIdx = rows.findIndex((row) => row.items.some((item) => item.idx === currentIdx));
+    if (curRowIdx === -1) return currentIdx;
+
+    const targetRow = rows[(curRowIdx + dir + rows.length) % rows.length];
+    let best = targetRow.items[0];
+    let bestDist = Math.abs(best.centerX - curCenterX);
+    for (let i = 1; i < targetRow.items.length; i++) {
+      const dist = Math.abs(targetRow.items[i].centerX - curCenterX);
+      if (dist < bestDist) {
+        best = targetRow.items[i];
+        bestDist = dist;
+      }
+    }
+    return best.idx;
+  }
+
   function handleCategoryKeydown(event) {
     if (currentScreen !== 'categories') return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1135,23 +1171,26 @@
 
     if (categoryCards.length === 0) return;
 
-    if (event.key === 'ArrowRight') {
+    if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
       event.preventDefault();
       if (categoryCards.includes(document.activeElement)) {
         document.activeElement.blur();
       }
       categoryListEl.classList.add('is-kb-nav');
-      updateCategorySelection(categorySelectedIndex + 1, { playSound: true });
+      const delta = event.key === 'ArrowRight' ? 1 : -1;
+      updateCategorySelection(categorySelectedIndex + delta, { playSound: true });
       return;
     }
 
-    if (event.key === 'ArrowLeft') {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (categoryCards.includes(document.activeElement)) {
         document.activeElement.blur();
       }
       categoryListEl.classList.add('is-kb-nav');
-      updateCategorySelection(categorySelectedIndex - 1, { playSound: true });
+      const dir = event.key === 'ArrowDown' ? 1 : -1;
+      const nextIdx = findVerticalCategoryIndex(categorySelectedIndex, dir);
+      updateCategorySelection(nextIdx, { playSound: true });
       return;
     }
 
@@ -2088,6 +2127,24 @@
   }
 
   // ---- Categories & Dictionary (display-only) ----
+  const CATEGORY_EMOJIS = {
+    'fruits': '🍎',
+    'countries': '🌍',
+    'animals': '🐮',
+    'food & drinks': '🍕',
+    'jobs': '💼',
+    'sports': '⚽',
+    'vegetables': '🥦',
+    'tech brands': '💻',
+    'vehicle brands': '🚗',
+    'apps & websites': '📱',
+  };
+
+  function formatCategoryLabel(name) {
+    const emoji = CATEGORY_EMOJIS[String(name || '').trim().toLowerCase()];
+    return emoji ? `${emoji} ${name}` : name;
+  }
+
   function renderCategories(items) {
     categoryListEl.innerHTML = '';
     categoryListEl.classList.remove('is-kb-nav');
@@ -2119,7 +2176,7 @@
 
       const nameSpan = document.createElement('span');
       nameSpan.className = 'category-card__name';
-      nameSpan.textContent = item.name;
+      nameSpan.textContent = formatCategoryLabel(item.name);
 
       const countSpan = document.createElement('span');
       countSpan.className = 'category-card__count';
@@ -2172,7 +2229,7 @@
       tab.role = 'tab';
       tab.className = 'dict-tab';
       tab.dataset.category = item.name;
-      tab.textContent = item.name;
+      tab.textContent = formatCategoryLabel(item.name);
       const isActive = item.name === dictActiveCategory;
       tab.classList.toggle('is-active', isActive);
       tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
@@ -4144,18 +4201,6 @@
 
   // Initial mount on Menu screen
   showScreen('menu');
-
-  // Optional presentational hook for the idle voice/audio waveform bar beneath the orb
-  const voiceWaveformEl = document.getElementById('voice-waveform');
-  window.setVoiceWaveform = function setVoiceWaveform(opts) {
-    if (!voiceWaveformEl) return;
-    const isSpeaking = Boolean(opts && opts.isSpeaking);
-    const rawLevel = opts && Number.isFinite(opts.audioLevel) ? opts.audioLevel : 0;
-    const level = Math.max(0, Math.min(1, rawLevel));
-    voiceWaveformEl.setAttribute('data-speaking', isSpeaking ? 'true' : 'false');
-    voiceWaveformEl.classList.toggle('is-speaking', isSpeaking);
-    voiceWaveformEl.style.setProperty('--audio-level', level.toFixed(2));
-  };
 
   // Notify main process once fonts and initial menu frame are painted
   if (typeof window.orb.markReady === 'function') {
