@@ -315,6 +315,7 @@
     energy: 0.16,
     speak: 0.0,
     strain: 0.0,
+    contract: 0.0,
   };
 
   const live = {
@@ -698,19 +699,14 @@
       breathAmp = 0.015;
       breathFreq = 0.96;
     } else if (stateName === 'guessing') {
+      contractGoal = target.contract;
       if (reduced) {
         brightnessGoal = 0.22;
-      } else if (stateElapsed < 1.0) {
-        contractGoal = 0.90;
-        brightnessGoal = 0.55;
-        swirlRateGoal = 0.28;
-      } else if (stateElapsed < 1.62) {
-        contractGoal = 0.92;
-        brightnessGoal = 0.62;
-        swirlRateGoal = 0.14;
       } else {
-        contractGoal = 0.14;
-        brightnessGoal = 0.18;
+        brightnessGoal = 0.56;
+        swirlRateGoal = 0.18;
+        breathAmp = 0.014;
+        breathFreq = 1.65;
       }
     } else if (stateName === 'win') {
       if (reduced) {
@@ -797,30 +793,38 @@
       target.energy = 0.16;
       target.speak = 0.0;
       target.strain = 0.0;
+      target.contract = 0.0;
     } else if (name === 'thinking') {
       target.energy = 0.68;
       target.speak = 0.0;
+      target.contract = 0.0;
     } else if (name === 'asking') {
       target.energy = 0.34;
+      target.contract = 0.0;
     } else if (name === 'waiting') {
       target.energy = 0.19;
       target.speak = 0.0;
+      target.contract = 0.0;
     } else if (name === 'guessing') {
       target.energy = 0.32;
+      target.contract = 0.90;
     } else if (name === 'win') {
       target.focus = 0.86;
       target.energy = 0.14;
       target.speak = 0.0;
       target.strain = 0.0;
+      target.contract = 0.0;
     } else if (name === 'lose') {
       target.focus = 0.06;
       target.energy = 0.10;
       target.speak = 0.0;
+      target.contract = 0.0;
     } else if (name === 'inconsistent') {
       target.focus = 0.16;
       target.energy = 0.24;
       target.speak = 0.0;
       target.strain = Math.max(target.strain, 0.52);
+      target.contract = 0.0;
     }
 
     return true;
@@ -855,6 +859,7 @@
     target.energy = 0.16;
     target.speak = 0.0;
     target.strain = 0.0;
+    target.contract = 0.0;
   }
 
   function attachTo(slotEl) {

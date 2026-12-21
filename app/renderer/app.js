@@ -35,6 +35,7 @@
 
   // Game screen elements
   const gameOrbSlotEl = SCREENS.game.querySelector('[data-orb-slot]');
+  const gameInfoBlockEl = document.getElementById('game-info-block');
   const questionAreaEl = document.getElementById('question-area');
   const questionLeadEl = document.getElementById('question-lead');
   const questionTextEl = document.getElementById('question-text');
@@ -57,6 +58,7 @@
   const btnMute = document.getElementById('btn-mute');
 
   // Result screen elements
+  const resultBlockEl = document.getElementById('result-block');
   const resultPrefixEl = document.getElementById('result-prefix');
   const resultHeadingEl = document.getElementById('result-heading');
   const resultWordTilesEl = document.getElementById('result-word-tiles');
@@ -82,6 +84,35 @@
   const errorDetailEl = document.getElementById('error-detail');
   const btnRestart = document.getElementById('btn-restart');
 
+  // Helper drawer elements (fixed top-right chip & translucent HUD drawer, game screen only)
+  const wordInfoRootEl = document.getElementById('wordinfo-root');
+  const btnWordInfoChip = document.getElementById('btn-wordinfo-chip');
+  const wordInfoPanelEl = document.getElementById('wordinfo-panel');
+  const btnWordInfoClose = document.getElementById('btn-wordinfo-close');
+  const btnHelperHow = document.getElementById('btn-helper-how');
+  const wordInfoInputEl = document.getElementById('wordinfo-input');
+  const wordInfoListboxEl = document.getElementById('wordinfo-listbox');
+  const wordInfoCardWrapEl = document.getElementById('wordinfo-card-wrap');
+  const wordInfoPlaceholderEl = document.getElementById('wordinfo-placeholder');
+  const wordInfoCardEl = document.getElementById('wordinfo-card');
+  const wordInfoNoteEl = document.getElementById('wordinfo-note');
+  const wordInfoValEls = {
+    length: document.getElementById('wi-val-length'),
+    starts: document.getElementById('wi-val-starts'),
+    ends: document.getElementById('wi-val-ends'),
+    startsVowel: document.getElementById('wi-val-starts-vowel'),
+    endsVowel: document.getElementById('wi-val-ends-vowel'),
+    vowels: document.getElementById('wi-val-vowels'),
+    contains: document.getElementById('wi-val-contains'),
+    double: document.getElementById('wi-val-double'),
+    repeat: document.getElementById('wi-val-repeat'),
+  };
+
+  // First-time Helper tutorial dialog elements
+  const helperTutorialBackdropEl = document.getElementById('helper-tutorial-backdrop');
+  const helperTutorialDialogEl = document.getElementById('helper-tutorial-dialog');
+  const btnHelperTutorialDismiss = document.getElementById('btn-helper-tutorial-dismiss');
+
   // Dev preview panel elements (disabled in packaged builds)
   const debugPanelEl = document.getElementById('debug-panel');
   const debugStatesEl = document.getElementById('debug-states');
@@ -92,6 +123,12 @@
   const debugSampleStepBtn = document.getElementById('debug-sample-step');
   const debugSampleBackBtn = document.getElementById('debug-sample-back');
   const debugSampleStatusEl = document.getElementById('debug-sample-status');
+  const debugLayoutCheckBtn = document.getElementById('debug-layout-check');
+  const debugLayoutReportEl = document.getElementById('debug-layout-report');
+  const debugWordInfoStatusEl = document.getElementById('debug-wordinfo-status');
+  const debugWordInfoSampleBtn = document.getElementById('debug-wordinfo-sample');
+  const debugHelperShowTutorialBtn = document.getElementById('debug-helper-show-tutorial');
+  const debugHelperResetTutorialBtn = document.getElementById('debug-helper-reset-tutorial');
   const debugTurnsEl = document.getElementById('debug-turns');
   const debugSliders = {
     focus: {
@@ -115,6 +152,7 @@
   const orb = window.Orb;
   const voice = window.Voice;
   const audio = window.AudioEngine;
+  const wordInfoLib = window.WordInfo;
   const ringGroup = orb.getAttemptRingGroup();
 
   let currentScreen = 'menu';
@@ -156,11 +194,41 @@
   let activeTurnKind = 'question';
   let wrongGuessPending = false;
 
-  // Persistent tile row slot state (index -> { el, inner, unknownFace, knownFace, isGhost, known, letter, ghostOpacity })
+  // Helper state (word is in-memory only for current game; never persisted, logged, or sent to engine)
+  const WORDINFO_DEBOUNCE_MS = 100;
+  const WORDINFO_NOT_IN_LIST_MSG = "not in this category's list";
+  const HELPER_TUTORIAL_STORAGE_KEY = 'hangception_helper_tutorial_dismissed';
+  const HELPER_TUTORIAL_DELAY_MS = 700;
+  const HELPER_TUTORIAL_GUARD_MS = 400;
+  let wordInfoPanelOpen = false;
+  let wordInfoValue = '';
+  let wordInfoDebounceTimer = null;
+  let wordInfoSuggestions = [];
+  let wordInfoActiveOptionIndex = -1;
+  let wordInfoListboxOpen = false;
+
+  // Helper tutorial state (dismissal flag only may be stored in localStorage)
+  let helperTutorialOpen = false;
+  let helperTutorialShownAt = 0;
+  let helperTutorialDelayTimer = null;
+  let helperTutorialSessionDismissed = false;
+  let helperTutorialPersistOnDismiss = true;
+  let helperTutorialReturnFocusEl = null;
+  let helperTutorialSavedTabIndexes = [];
+
+  // Persistent tile row slot pool (never removed from DOM)
   let tileSlotEntries = [];
-  const leavingTiles = new Map(); // el -> timeoutId
+  let activeTileCount = 0;
   let tileHistoryReady = false;
   let lengthLocked = false;
+
+  // Game info block entrance / turn crossfade state
+  let gameEnteredAt = 0;
+  let gameBlockEntered = false;
+  let hasShownTurnInGame = false;
+  let blockEntranceTimer = null;
+  let blockSettleTimer = null;
+  let turnSwapTimer = null;
 
   // Persistent A-Z letter key elements
   const letterKeyMap = new Map();
@@ -174,8 +242,15 @@
   let previewSpeakTimer = null;
 
   // Result animation timers & state
+  const RESULT_KEY_GUARD_MS = 400;
   let resultAnimActive = false;
-  let resultAnimKind = null; // 'won' | 'lost' | null
+  let resultAnimKind = null; // 'won' | 'lost' | 'no_word_fits' | 'finished' | null
+  let resultActiveButtons = [];
+  let resultButtonsVisible = false;
+  let resultButtonsShownAt = 0;
+  let resultActionInFlight = false;
+  let resultTilePool = [];
+  let resultTileCount = 0;
   let resultTimers = [];
 
   function prefersReducedMotion() {
@@ -185,7 +260,423 @@
   function isEditableElement(el) {
     if (!el) return false;
     const tag = el.tagName;
+    if (tag === 'TEXTAREA') return true;
     return tag === 'INPUT' && el.type !== 'range' && el.type !== 'button';
+  }
+
+  // ---- Helper drawer (pure UI, in-memory word only, never touches engine or game state) ----
+  function isHelperTutorialDismissed() {
+    if (helperTutorialSessionDismissed) return true;
+    try {
+      return window.localStorage.getItem(HELPER_TUTORIAL_STORAGE_KEY) === 'true';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function setHelperTutorialDismissedFlag(dismissed) {
+    helperTutorialSessionDismissed = Boolean(dismissed);
+    try {
+      if (dismissed) {
+        window.localStorage.setItem(HELPER_TUTORIAL_STORAGE_KEY, 'true');
+      } else {
+        window.localStorage.removeItem(HELPER_TUTORIAL_STORAGE_KEY);
+      }
+    } catch (_) {
+      // Storage unavailable; fall back to in-memory flag for this launch
+    }
+  }
+
+  function cancelHelperTutorialTimer() {
+    if (helperTutorialDelayTimer !== null) {
+      clearTimeout(helperTutorialDelayTimer);
+      helperTutorialDelayTimer = null;
+    }
+  }
+
+  function setGameBehindTutorialInert(isInert) {
+    const gameEl = SCREENS.game;
+    const targets = [];
+    if (gameEl) {
+      targets.push(...gameEl.querySelectorAll('button, input, [tabindex]'));
+    }
+    if (wordInfoRootEl) {
+      targets.push(...wordInfoRootEl.querySelectorAll('button, input, [tabindex]'));
+    }
+
+    if (isInert) {
+      helperTutorialSavedTabIndexes = [];
+      for (const el of targets) {
+        helperTutorialSavedTabIndexes.push({
+          el,
+          tabIndex: el.getAttribute('tabindex'),
+          pointerEvents: el.style.pointerEvents,
+        });
+        el.setAttribute('tabindex', '-1');
+        el.style.pointerEvents = 'none';
+      }
+      if (gameEl) gameEl.style.pointerEvents = 'none';
+      if (wordInfoRootEl) wordInfoRootEl.style.pointerEvents = 'none';
+    } else {
+      for (const entry of helperTutorialSavedTabIndexes) {
+        if (!entry.el) continue;
+        if (entry.tabIndex === null) {
+          entry.el.removeAttribute('tabindex');
+        } else {
+          entry.el.setAttribute('tabindex', entry.tabIndex);
+        }
+        entry.el.style.pointerEvents = entry.pointerEvents;
+      }
+      helperTutorialSavedTabIndexes = [];
+      if (gameEl) gameEl.style.pointerEvents = '';
+      if (wordInfoRootEl) wordInfoRootEl.style.pointerEvents = '';
+      syncWordInfoRootVisibility(currentScreen === 'game');
+    }
+  }
+
+  function openHelperTutorial(options) {
+    const opts = options || {};
+    if (!helperTutorialBackdropEl || !helperTutorialDialogEl) return;
+    if (helperTutorialOpen) return;
+
+    cancelHelperTutorialTimer();
+    if (wordInfoPanelOpen) {
+      closeWordInfoPanel({ returnFocus: false });
+    }
+    helperTutorialPersistOnDismiss = opts.persist !== false;
+    helperTutorialReturnFocusEl = opts.returnFocusTo || btnWordInfoChip;
+    helperTutorialOpen = true;
+    helperTutorialShownAt = performance.now();
+
+    if (btnHelperTutorialDismiss) btnHelperTutorialDismiss.tabIndex = 0;
+    setGameBehindTutorialInert(true);
+
+    helperTutorialBackdropEl.classList.add('is-open');
+    helperTutorialBackdropEl.setAttribute('aria-hidden', 'false');
+
+    if (!opts.skipFocus && btnHelperTutorialDismiss) {
+      void helperTutorialBackdropEl.offsetWidth;
+      btnHelperTutorialDismiss.focus();
+    }
+  }
+
+  function closeHelperTutorial(options) {
+    const opts = options || {};
+    if (!helperTutorialOpen) return;
+
+    const persist = opts.skipPersist ? false : helperTutorialPersistOnDismiss;
+    if (persist) {
+      setHelperTutorialDismissedFlag(true);
+    }
+
+    helperTutorialOpen = false;
+    helperTutorialShownAt = 0;
+
+    if (helperTutorialBackdropEl) {
+      helperTutorialBackdropEl.classList.remove('is-open');
+      helperTutorialBackdropEl.setAttribute('aria-hidden', 'true');
+    }
+    if (btnHelperTutorialDismiss) btnHelperTutorialDismiss.tabIndex = -1;
+    setGameBehindTutorialInert(false);
+
+    if (opts.returnFocus !== false && currentScreen === 'game') {
+      const target = helperTutorialReturnFocusEl || btnWordInfoChip;
+      if (target && typeof target.focus === 'function') {
+        target.focus();
+      }
+    }
+    helperTutorialReturnFocusEl = null;
+  }
+
+  function scheduleHelperTutorialIfNeeded() {
+    cancelHelperTutorialTimer();
+    if (currentScreen !== 'game' || helperTutorialOpen) return;
+    if (isHelperTutorialDismissed()) return;
+
+    helperTutorialDelayTimer = setTimeout(() => {
+      helperTutorialDelayTimer = null;
+      if (currentScreen !== 'game' || helperTutorialOpen) return;
+      if (isHelperTutorialDismissed()) return;
+      openHelperTutorial({ persist: true, returnFocusTo: btnWordInfoChip });
+    }, HELPER_TUTORIAL_DELAY_MS);
+  }
+
+  function updateHelperOrbOverlap() {
+    if (!wordInfoPanelEl || !gameOrbSlotEl || currentScreen !== 'game') return;
+    const pr = wordInfoPanelEl.getBoundingClientRect();
+    const or = gameOrbSlotEl.getBoundingClientRect();
+    const overlaps =
+      pr.left < or.right + 12 &&
+      pr.right > or.left - 12 &&
+      pr.top < or.bottom + 12 &&
+      pr.bottom > or.top - 12;
+    wordInfoPanelEl.classList.toggle('is-orb-overlap', overlaps);
+  }
+
+  function getCategoryWordList() {
+    if (!currentCategory) return null;
+    if (dictWordsCache.has(currentCategory)) return dictWordsCache.get(currentCategory);
+    const targetLower = currentCategory.toLowerCase();
+    for (const [key, list] of dictWordsCache.entries()) {
+      if (key.toLowerCase() === targetLower) return list;
+    }
+    return null;
+  }
+
+  function syncWordInfoPanelFocusable() {
+    const active = currentScreen === 'game' && wordInfoPanelOpen && !helperTutorialOpen;
+    const ti = active ? 0 : -1;
+    if (btnWordInfoClose) btnWordInfoClose.tabIndex = ti;
+    if (wordInfoInputEl) wordInfoInputEl.tabIndex = ti;
+    if (btnHelperHow) btnHelperHow.tabIndex = ti;
+  }
+
+  function syncWordInfoRootVisibility(isGame) {
+    if (!wordInfoRootEl) return;
+    wordInfoRootEl.classList.toggle('is-game-visible', isGame);
+    wordInfoRootEl.setAttribute('aria-hidden', isGame ? 'false' : 'true');
+    if (btnWordInfoChip) btnWordInfoChip.tabIndex = isGame && !helperTutorialOpen ? 0 : -1;
+    syncWordInfoPanelFocusable();
+  }
+
+  function closeWordInfoListbox() {
+    wordInfoListboxOpen = false;
+    wordInfoSuggestions = [];
+    wordInfoActiveOptionIndex = -1;
+    if (wordInfoListboxEl) {
+      wordInfoListboxEl.classList.remove('is-open');
+      wordInfoListboxEl.innerHTML = '';
+    }
+    if (wordInfoInputEl) {
+      wordInfoInputEl.setAttribute('aria-expanded', 'false');
+      wordInfoInputEl.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function setWordInfoActiveOption(index) {
+    if (!wordInfoListboxEl || wordInfoSuggestions.length === 0) {
+      wordInfoActiveOptionIndex = -1;
+      if (wordInfoInputEl) wordInfoInputEl.removeAttribute('aria-activedescendant');
+      return;
+    }
+    const len = wordInfoSuggestions.length;
+    wordInfoActiveOptionIndex = ((index % len) + len) % len;
+    const items = wordInfoListboxEl.querySelectorAll('.wordinfo-option');
+    items.forEach((li, i) => {
+      const selected = i === wordInfoActiveOptionIndex;
+      li.classList.toggle('is-active', selected);
+      li.setAttribute('aria-selected', selected ? 'true' : 'false');
+    });
+    if (wordInfoInputEl) {
+      wordInfoInputEl.setAttribute('aria-activedescendant', `wordinfo-opt-${wordInfoActiveOptionIndex}`);
+    }
+  }
+
+  function setWordInfoRowValue(el, text) {
+    if (!el) return;
+    el.textContent = text;
+    if (text) {
+      el.title = text;
+    } else {
+      el.removeAttribute('title');
+    }
+  }
+
+  function renderWordInfoFacts(rawInput) {
+    const text = typeof rawInput === 'string' ? rawInput : '';
+    wordInfoValue = text;
+    const trimmed = text.trim();
+    const facts = wordInfoLib && typeof wordInfoLib.describeWord === 'function'
+      ? wordInfoLib.describeWord(text)
+      : null;
+
+    if (!facts || facts.isEmpty) {
+      if (wordInfoCardWrapEl) wordInfoCardWrapEl.classList.add('is-empty');
+      if (wordInfoCardEl) wordInfoCardEl.setAttribute('aria-hidden', 'true');
+      if (wordInfoPlaceholderEl) {
+        wordInfoPlaceholderEl.textContent = trimmed === '' ? 'type a word' : 'no letters';
+        wordInfoPlaceholderEl.removeAttribute('aria-hidden');
+      }
+      for (const el of Object.values(wordInfoValEls)) {
+        setWordInfoRowValue(el, '');
+      }
+    } else {
+      if (wordInfoCardWrapEl) wordInfoCardWrapEl.classList.remove('is-empty');
+      if (wordInfoCardEl) wordInfoCardEl.setAttribute('aria-hidden', 'false');
+      if (wordInfoPlaceholderEl) wordInfoPlaceholderEl.setAttribute('aria-hidden', 'true');
+
+      setWordInfoRowValue(wordInfoValEls.length, String(facts.length));
+      setWordInfoRowValue(wordInfoValEls.starts, facts.startsWith);
+      setWordInfoRowValue(wordInfoValEls.ends, facts.endsWith);
+      setWordInfoRowValue(wordInfoValEls.startsVowel, facts.startsWithVowel ? 'Yes' : 'No');
+      setWordInfoRowValue(wordInfoValEls.endsVowel, facts.endsWithVowel ? 'Yes' : 'No');
+      setWordInfoRowValue(
+        wordInfoValEls.vowels,
+        facts.vowelCount > 0 ? `${facts.vowelCount}\u00A0 (${facts.vowels.join(', ')})` : '0'
+      );
+      setWordInfoRowValue(wordInfoValEls.contains, facts.contains.join(', '));
+      setWordInfoRowValue(
+        wordInfoValEls.double,
+        facts.hasDoubleLetters ? `Yes (${facts.doublePairs.join(', ')})` : 'No'
+      );
+      setWordInfoRowValue(
+        wordInfoValEls.repeat,
+        facts.hasRepeatedLetters ? `Yes (${facts.repeatedLetters.join(', ')})` : 'No'
+      );
+    }
+
+    // Quiet --dim note under the card when a non-empty word is not in the category's cached list
+    const words = getCategoryWordList();
+    let showNotInList = false;
+    if (trimmed !== '' && Array.isArray(words)) {
+      const cleaned = facts ? facts.cleaned : trimmed.toLowerCase();
+      const inList = words.some((w) => w.toLowerCase() === cleaned);
+      showNotInList = !inList;
+    }
+
+    if (wordInfoNoteEl) {
+      wordInfoNoteEl.textContent = showNotInList ? WORDINFO_NOT_IN_LIST_MSG : '';
+      wordInfoNoteEl.classList.toggle('is-visible', showNotInList);
+    }
+  }
+
+  function scheduleWordInfoFactsUpdate(rawInput) {
+    if (wordInfoDebounceTimer !== null) {
+      clearTimeout(wordInfoDebounceTimer);
+      wordInfoDebounceTimer = null;
+    }
+    wordInfoDebounceTimer = setTimeout(() => {
+      wordInfoDebounceTimer = null;
+      renderWordInfoFacts(rawInput);
+    }, WORDINFO_DEBOUNCE_MS);
+  }
+
+  function flushWordInfoFactsUpdate(rawInput) {
+    if (wordInfoDebounceTimer !== null) {
+      clearTimeout(wordInfoDebounceTimer);
+      wordInfoDebounceTimer = null;
+    }
+    renderWordInfoFacts(rawInput);
+  }
+
+  function selectWordInfoSuggestion(word) {
+    if (wordInfoInputEl) {
+      wordInfoInputEl.value = word;
+    }
+    closeWordInfoListbox();
+    flushWordInfoFactsUpdate(word);
+  }
+
+  function updateWordInfoAutocomplete() {
+    if (!wordInfoInputEl) return;
+    const q = wordInfoInputEl.value.trim().toLowerCase();
+    if (q === '') {
+      closeWordInfoListbox();
+      return;
+    }
+
+    const words = getCategoryWordList();
+    if (!Array.isArray(words) || words.length === 0) {
+      closeWordInfoListbox();
+      return;
+    }
+
+    const prefixMatches = [];
+    const subMatches = [];
+    for (const w of words) {
+      const lower = w.toLowerCase();
+      if (lower.startsWith(q)) {
+        prefixMatches.push(w);
+      } else if (lower.includes(q)) {
+        subMatches.push(w);
+      }
+    }
+    const matches = prefixMatches.concat(subMatches).slice(0, 6);
+
+    if (matches.length === 0) {
+      closeWordInfoListbox();
+      return;
+    }
+
+    wordInfoSuggestions = matches;
+    wordInfoActiveOptionIndex = -1;
+    wordInfoListboxEl.innerHTML = '';
+
+    matches.forEach((word, idx) => {
+      const li = document.createElement('li');
+      li.id = `wordinfo-opt-${idx}`;
+      li.className = 'wordinfo-option';
+      li.setAttribute('role', 'option');
+      li.setAttribute('aria-selected', 'false');
+      li.textContent = word;
+      li.addEventListener('mouseenter', () => {
+        setWordInfoActiveOption(idx);
+      });
+      li.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        selectWordInfoSuggestion(word);
+      });
+      wordInfoListboxEl.appendChild(li);
+    });
+
+    wordInfoListboxOpen = true;
+    wordInfoListboxEl.classList.add('is-open');
+    wordInfoInputEl.setAttribute('aria-expanded', 'true');
+    wordInfoInputEl.removeAttribute('aria-activedescendant');
+  }
+
+  function openWordInfoPanel(options) {
+    const opts = options || {};
+    if (currentScreen !== 'game' || !wordInfoPanelEl) return;
+    wordInfoPanelOpen = true;
+    updateHelperOrbOverlap();
+    wordInfoPanelEl.classList.add('is-open');
+    wordInfoPanelEl.setAttribute('aria-hidden', 'false');
+    if (btnWordInfoChip) btnWordInfoChip.setAttribute('aria-expanded', 'true');
+    syncWordInfoPanelFocusable();
+
+    if (!opts.skipFocus && !helperTutorialOpen && wordInfoInputEl) {
+      void wordInfoPanelEl.offsetWidth;
+      wordInfoInputEl.focus();
+    }
+  }
+
+  function closeWordInfoPanel(options) {
+    const opts = options || {};
+    closeWordInfoListbox();
+    if (!wordInfoPanelOpen) return;
+    wordInfoPanelOpen = false;
+    if (wordInfoPanelEl) {
+      wordInfoPanelEl.classList.remove('is-open');
+      wordInfoPanelEl.setAttribute('aria-hidden', 'true');
+    }
+    if (btnWordInfoChip) btnWordInfoChip.setAttribute('aria-expanded', 'false');
+    syncWordInfoPanelFocusable();
+
+    if (opts.returnFocus && currentScreen === 'game' && btnWordInfoChip) {
+      btnWordInfoChip.focus();
+    }
+  }
+
+  function toggleWordInfoPanel() {
+    if (currentScreen !== 'game') return;
+    if (wordInfoPanelOpen) {
+      closeWordInfoPanel({ returnFocus: true });
+    } else {
+      openWordInfoPanel();
+    }
+  }
+
+  function resetWordInfoState() {
+    if (wordInfoDebounceTimer !== null) {
+      clearTimeout(wordInfoDebounceTimer);
+      wordInfoDebounceTimer = null;
+    }
+    closeWordInfoPanel({ returnFocus: false });
+    wordInfoValue = '';
+    if (wordInfoInputEl) wordInfoInputEl.value = '';
+    renderWordInfoFacts('');
+    syncWordInfoPanelFocusable();
   }
 
   // ---- Focus & strain derivation (DESIGN_V2 section 5) ----
@@ -377,27 +868,111 @@
     return id;
   }
 
-  function flushLeavingTiles() {
-    for (const [el, timerId] of leavingTiles.entries()) {
-      clearTimeout(timerId);
-      if (el.parentNode) el.parentNode.removeChild(el);
+  function cancelBlockTimers() {
+    if (blockEntranceTimer !== null) {
+      clearTimeout(blockEntranceTimer);
+      blockEntranceTimer = null;
     }
-    leavingTiles.clear();
+    if (blockSettleTimer !== null) {
+      clearTimeout(blockSettleTimer);
+      blockSettleTimer = null;
+    }
+    if (turnSwapTimer !== null) {
+      clearTimeout(turnSwapTimer);
+      turnSwapTimer = null;
+    }
+    if (questionLeadEl) questionLeadEl.classList.remove('is-swapping');
+    if (questionTextEl) questionTextEl.classList.remove('is-swapping');
+  }
+
+  function resetGameBlockEntrance() {
+    cancelBlockTimers();
+    gameBlockEntered = false;
+    hasShownTurnInGame = false;
+    gameEnteredAt = performance.now();
+    if (gameInfoBlockEl) {
+      gameInfoBlockEl.classList.add('is-entering');
+      gameInfoBlockEl.classList.remove('is-entered', 'is-settled');
+    }
+  }
+
+  function triggerGameBlockEntrance(immediate) {
+    if (!gameInfoBlockEl || gameBlockEntered) return;
+    gameBlockEntered = true;
+    const reduced = prefersReducedMotion();
+    const run = () => {
+      blockEntranceTimer = null;
+      gameInfoBlockEl.classList.remove('is-entering');
+      gameInfoBlockEl.classList.add('is-entered');
+      blockSettleTimer = setTimeout(() => {
+        blockSettleTimer = null;
+        if (gameInfoBlockEl) gameInfoBlockEl.classList.add('is-settled');
+        scheduleHelperTutorialIfNeeded();
+      }, reduced ? 120 : 520);
+    };
+    if (immediate || reduced) {
+      run();
+      return;
+    }
+    const elapsed = performance.now() - gameEnteredAt;
+    const delay = Math.max(0, 300 - elapsed);
+    if (delay === 0) {
+      requestAnimationFrame(run);
+    } else {
+      blockEntranceTimer = setTimeout(run, delay);
+    }
+  }
+
+  function readTileMetrics() {
+    if (!gameInfoBlockEl) return { tileW: 36, tileGap: 6 };
+    const cs = getComputedStyle(gameInfoBlockEl);
+    const tileW = parseFloat(cs.getPropertyValue('--tile-w')) || 36;
+    const tileGap = parseFloat(cs.getPropertyValue('--tile-gap')) || 6;
+    return { tileW, tileGap };
+  }
+
+  function updateTilePositions(count) {
+    const { tileW, tileGap } = readTileMetrics();
+    const pitch = tileW + tileGap;
+    const totalW = count > 0 ? count * tileW + (count - 1) * tileGap : 0;
+    const startX = -totalW / 2;
+
+    for (let i = 0; i < tileSlotEntries.length; i++) {
+      const x = i < count ? startX + i * pitch : startX + count * pitch;
+      tileSlotEntries[i].el.style.setProperty('--tile-x', `${x.toFixed(2)}px`);
+    }
+
+    if (tileEndChipEl) {
+      if (count > 0 && !tileEndChipEl.classList.contains('is-empty')) {
+        const chipW = tileEndChipEl.offsetWidth || 0;
+        const chipX = totalW / 2 - chipW / 2;
+        tileEndChipEl.style.setProperty('--chip-x', `${chipX.toFixed(2)}px`);
+      } else {
+        tileEndChipEl.style.setProperty('--chip-x', '0px');
+      }
+    }
   }
 
   function hideTileArea() {
-    flushLeavingTiles();
-    tileRowEl.innerHTML = '';
-    tileRowEl.style.setProperty('--tile-count', '1');
-    tileSlotEntries = [];
+    activeTileCount = 0;
     tileHistoryReady = false;
     lengthLocked = false;
+    for (let i = 0; i < tileSlotEntries.length; i++) {
+      const entry = tileSlotEntries[i];
+      entry.el.classList.add('is-unused');
+      entry.el.classList.remove('is-known', 'is-ghost', 'has-lean');
+      entry.el.removeAttribute('title');
+      entry.isGhost = false;
+      entry.known = false;
+      entry.letter = '';
+      entry.lean = null;
+    }
     lengthBadgeEl.textContent = '';
     lengthBadgeEl.classList.add('is-empty');
     lengthBadgeEl.classList.remove('is-lock-pulse');
     if (tileEndChipEl) {
-      tileEndChipEl.textContent = '';
       tileEndChipEl.classList.add('is-empty');
+      tileEndChipEl.style.setProperty('--chip-x', '0px');
     }
     if (tileRowSummaryEl) {
       tileRowSummaryEl.textContent = '';
@@ -411,7 +986,8 @@
   }
 
   // ---- Screen switching with ~200 ms fade (instant cut for reduced-motion) ----
-  function commitScreenSwap(name) {
+  function commitScreenSwap(name, options) {
+    const opts = options || {};
     displayedScreen = name;
     for (const [key, el] of Object.entries(SCREENS)) {
       const active = key === name;
@@ -428,13 +1004,27 @@
       orb.setVisible(false);
     }
 
-    if (name === 'menu') {
+    if (typeof opts.onSwapped === 'function') {
+      opts.onSwapped();
+    } else if (name === 'menu' && !opts.preserveOrb) {
       stopPreviewSpeak();
       setRingOpen(false);
       setRingVisible(false);
       orb.reset();
     } else if (name === 'game' || name === 'result') {
       setRingVisible(ringSegmentCount > 0);
+    }
+
+    if (name === 'game') {
+      syncWordInfoRootVisibility(true);
+      updateHelperOrbOverlap();
+    } else {
+      cancelHelperTutorialTimer();
+      if (helperTutorialOpen) {
+        closeHelperTutorial({ skipPersist: true, returnFocus: false });
+      }
+      closeWordInfoPanel({ returnFocus: false });
+      syncWordInfoRootVisibility(false);
     }
 
     syncDebugUI();
@@ -591,13 +1181,91 @@
   }
 
   function getVisibleResultButtons() {
-    return resultButtons.filter(
-      (btn) => btn && !btn.hidden && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true'
+    if (!resultButtonsVisible) return [];
+    return resultActiveButtons.filter(
+      (btn) => btn && !btn.disabled && btn.getAttribute('aria-hidden') !== 'true'
     );
   }
 
+  function readResultMetrics() {
+    if (!resultBlockEl) return { tileW: 36, tileGap: 6, btnW: 152, btnGap: 10 };
+    const cs = getComputedStyle(resultBlockEl);
+    return {
+      tileW: parseFloat(cs.getPropertyValue('--res-tile-w')) || 36,
+      tileGap: parseFloat(cs.getPropertyValue('--res-tile-gap')) || 6,
+      btnW: parseFloat(cs.getPropertyValue('--res-btn-w')) || 152,
+      btnGap: parseFloat(cs.getPropertyValue('--res-btn-gap')) || 10,
+    };
+  }
+
+  function positionResultButtons(activeList) {
+    const { btnW, btnGap } = readResultMetrics();
+    const count = activeList.length;
+    const totalW = count > 0 ? count * btnW + (count - 1) * btnGap : 0;
+    const startX = -totalW / 2;
+    const activeSet = new Set(activeList);
+
+    for (const btn of resultButtons) {
+      if (activeSet.has(btn)) {
+        const idx = activeList.indexOf(btn);
+        const x = startX + idx * (btnW + btnGap);
+        btn.style.setProperty('--res-btn-x', `${x.toFixed(2)}px`);
+        btn.classList.remove('is-omitted');
+      } else {
+        btn.style.setProperty('--res-btn-x', `${(-btnW / 2).toFixed(2)}px`);
+        btn.classList.add('is-omitted');
+      }
+    }
+  }
+
+  function setResultButtonsInert() {
+    resultButtonsVisible = false;
+    resultButtonsShownAt = 0;
+    for (const btn of resultButtons) {
+      btn.classList.remove('is-shown');
+      btn.style.transitionDelay = '0ms';
+      btn.disabled = true;
+      btn.tabIndex = -1;
+      btn.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  function revealResultButtons(immediate) {
+    const reduced = prefersReducedMotion();
+    resultButtonsVisible = true;
+    resultButtonsShownAt = performance.now();
+    resultActiveButtons.forEach((btn, idx) => {
+      btn.style.transitionDelay = immediate || reduced ? '0ms' : `${idx * 40}ms`;
+      btn.disabled = false;
+      btn.tabIndex = 0;
+      btn.setAttribute('aria-hidden', 'false');
+      btn.classList.add('is-shown');
+    });
+    resetResultSelectionToDefault();
+  }
+
+  function positionResultTiles(count) {
+    const { tileW, tileGap } = readResultMetrics();
+    const pitch = tileW + tileGap;
+    const totalW = count > 0 ? count * tileW + (count - 1) * tileGap : 0;
+    const startX = -totalW / 2;
+    for (let i = 0; i < resultTilePool.length; i++) {
+      const x = i < count ? startX + i * pitch : startX + count * pitch;
+      resultTilePool[i].el.style.setProperty('--res-tile-x', `${x.toFixed(2)}px`);
+    }
+  }
+
+  function ensureResultTilePool(minCount) {
+    while (resultTilePool.length < minCount) {
+      const parts = createTileCardElement();
+      parts.el.classList.add('is-unused', 'no-anim');
+      resultWordTilesEl.appendChild(parts.el);
+      resultTilePool.push(parts);
+    }
+  }
+
   function updateResultSelection(index) {
-    const visible = getVisibleResultButtons();
+    const visible = resultActiveButtons;
     if (visible.length === 0) {
       resultSelectedIndex = 0;
       return;
@@ -610,8 +1278,7 @@
   }
 
   function resetResultSelectionToDefault() {
-    const visible = getVisibleResultButtons();
-    const playAgainIdx = visible.indexOf(btnPlayAgain);
+    const playAgainIdx = resultActiveButtons.indexOf(btnPlayAgain);
     updateResultSelection(playAgainIdx >= 0 ? playAgainIdx : 0);
   }
 
@@ -619,24 +1286,28 @@
     if (currentScreen !== 'result') return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (isEditableElement(document.activeElement)) return;
+    if (resultActionInFlight) return;
 
     if (event.key === 'Escape') {
+      if (!resultButtonsVisible) return;
       event.preventDefault();
       btnResultMenu.click();
       return;
     }
 
-    if (resultAnimActive) {
-      if (event.key === 'Enter') {
+    if (resultAnimActive && !resultButtonsVisible) {
+      if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         completeResultAnimation();
       }
       return;
     }
 
-    if (resultActionsEl.hidden) return;
+    if (!resultButtonsVisible) return;
     const visible = getVisibleResultButtons();
     if (visible.length === 0) return;
+
+    const withinGuard = performance.now() - resultButtonsShownAt < RESULT_KEY_GUARD_MS;
 
     if (event.key === 'ArrowRight') {
       event.preventDefault();
@@ -658,7 +1329,11 @@
       return;
     }
 
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (withinGuard) {
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       const targetBtn = visible[resultSelectedIndex];
       if (targetBtn && !targetBtn.disabled) {
@@ -669,14 +1344,14 @@
 
     const key = event.key.toLowerCase();
     if (key === 'p') {
-      if (!btnPlayAgain.hidden && !btnPlayAgain.disabled) {
+      if (resultActiveButtons.includes(btnPlayAgain) && !btnPlayAgain.disabled) {
         event.preventDefault();
         const idx = visible.indexOf(btnPlayAgain);
         if (idx >= 0) updateResultSelection(idx);
         btnPlayAgain.click();
       }
     } else if (key === 'u') {
-      if (!btnResultUndo.hidden && !btnResultUndo.disabled) {
+      if (resultActiveButtons.includes(btnResultUndo) && !btnResultUndo.disabled) {
         event.preventDefault();
         const idx = visible.indexOf(btnResultUndo);
         if (idx >= 0) updateResultSelection(idx);
@@ -697,13 +1372,13 @@
     resultKeydownAttached = false;
   }
 
-  function showScreen(name) {
+  function showScreen(name, options) {
+    const opts = options || {};
     if (!SCREENS[name]) return;
 
     if (currentScreen === 'result' && name !== 'result') {
       clearResultTimers();
-      resultSkipHintEl.hidden = true;
-      resultActionsEl.hidden = false;
+      resultSkipHintEl.classList.remove('is-shown');
     }
 
     if (name === 'menu') {
@@ -741,6 +1416,11 @@
 
     if (sameScreen) {
       SCREENS[name].classList.add('is-visible');
+      if (typeof opts.onSwapped === 'function') opts.onSwapped();
+      if (name === 'game') {
+        syncWordInfoRootVisibility(true);
+        updateHelperOrbOverlap();
+      }
       return;
     }
 
@@ -748,7 +1428,7 @@
     hasInitializedScreen = true;
 
     if (instant) {
-      commitScreenSwap(name);
+      commitScreenSwap(name, opts);
       SCREENS[name].classList.add('is-visible');
       return;
     }
@@ -760,7 +1440,7 @@
 
     screenFadeTimer = setTimeout(() => {
       screenFadeTimer = null;
-      commitScreenSwap(name);
+      commitScreenSwap(name, opts);
       requestAnimationFrame(() => {
         if (currentScreen === name && SCREENS[name]) {
           SCREENS[name].classList.add('is-visible');
@@ -791,10 +1471,9 @@
       setRingOpen(false);
       orb.setState('thinking');
       syncDebugUI();
-      if (currentScreen === 'game') {
-        questionAreaEl.classList.add('is-quiet');
-        questionLeadEl.textContent = '';
-        questionTextEl.textContent = '';
+      if (currentScreen === 'game' && hasShownTurnInGame) {
+        questionLeadEl.classList.add('is-swapping');
+        questionTextEl.classList.add('is-swapping');
       }
     } else {
       pauseNextTurn = false;
@@ -826,35 +1505,47 @@
     };
   }
 
-  function prepareFreshGameView() {
-    clearResultTimers();
-    stopPreviewSpeak();
-    resetTileHistory();
-    resetHintsBaseline();
-    sampleGameIndex = -1;
-    syncSampleGameUI();
-    voice.resetGame();
-    gameStartCandidates = null;
-    wrongGuessPending = false;
-    activeTurnKind = 'question';
-    ringSegmentCount = 0;
-    ringSegments = [];
-    ringGroup.innerHTML = '';
-    setRingOpen(false);
-    setRingVisible(false);
+  function prepareFreshGameView(options) {
+    const opts = options || {};
+    const applyReset = () => {
+      clearResultTimers();
+      stopPreviewSpeak();
+      resetTileHistory();
+      resetHintsBaseline();
+      resetWordInfoState();
+      sampleGameIndex = -1;
+      syncSampleGameUI();
+      voice.resetGame();
+      gameStartCandidates = null;
+      wrongGuessPending = false;
+      activeTurnKind = 'question';
+      ringSegmentCount = 0;
+      ringSegments = [];
+      ringGroup.innerHTML = '';
+      setRingOpen(false);
+      setRingVisible(false);
 
-    gameNoticeEl.textContent = '';
-    statusReadoutEl.textContent = '';
-    letterStripWrapEl.hidden = true;
-    questionAreaEl.classList.add('is-quiet');
-    questionLeadEl.textContent = '';
-    questionTextEl.textContent = '';
+      gameNoticeEl.textContent = '';
+      statusReadoutEl.textContent = '';
+      letterStripWrapEl.classList.add('is-hidden');
+      letterStripWrapEl.setAttribute('aria-hidden', 'true');
+      resetGameBlockEntrance();
+      questionAreaEl.classList.add('is-quiet');
+      questionLeadEl.textContent = '';
+      questionTextEl.textContent = '';
 
-    orb.setFocus(0.08);
-    orb.setStrain(0);
-    orb.setSpeak(0);
-    orb.setState('thinking');
-    showScreen('game');
+      orb.setFocus(0.08);
+      orb.setStrain(0);
+      orb.setSpeak(0);
+      orb.setState('thinking');
+    };
+
+    if (opts.deferReset) {
+      showScreen('game', { onSwapped: applyReset });
+    } else {
+      applyReset();
+      showScreen('game');
+    }
   }
 
   // ---- Build persistent 26-key A-Z strip (display-only, logic unchanged) ----
@@ -872,7 +1563,8 @@
 
   function renderLetterStrip(hints) {
     if (!hints || typeof hints !== 'object') {
-      letterStripWrapEl.hidden = true;
+      letterStripWrapEl.classList.add('is-hidden');
+      letterStripWrapEl.setAttribute('aria-hidden', 'true');
       letterStripSummaryEl.textContent = '';
       for (const el of letterKeyMap.values()) {
         el.classList.remove('letter-key--always', 'letter-key--never');
@@ -910,7 +1602,8 @@
     if (learnedNever.length > 0) parts.push(`Ruled out: ${learnedNever.join(', ')}.`);
     letterStripSummaryEl.textContent =
       parts.length > 0 ? parts.join(' ') : 'No letters confirmed or ruled out yet.';
-    letterStripWrapEl.hidden = false;
+    letterStripWrapEl.classList.remove('is-hidden');
+    letterStripWrapEl.removeAttribute('aria-hidden');
   }
 
   // ---- Tile row (solid minLength + fading ghost boxes, optional lean letters, in-place diff animations) ----
@@ -1253,15 +1946,19 @@
 
     if (tileEndChipEl) {
       if (endSuffix) {
-        tileEndChipEl.textContent = '';
-        const labelSpan = document.createElement('span');
-        labelSpan.className = 'tile-end-chip__label';
-        labelSpan.textContent = 'ends ...';
-        const lettersSpan = document.createElement('span');
-        lettersSpan.className = 'tile-end-chip__letters';
+        let labelSpan = tileEndChipEl.querySelector('.tile-end-chip__label');
+        let lettersSpan = tileEndChipEl.querySelector('.tile-end-chip__letters');
+        if (!labelSpan || !lettersSpan) {
+          tileEndChipEl.textContent = '';
+          labelSpan = document.createElement('span');
+          labelSpan.className = 'tile-end-chip__label';
+          labelSpan.textContent = 'ends ...';
+          lettersSpan = document.createElement('span');
+          lettersSpan.className = 'tile-end-chip__letters';
+          tileEndChipEl.appendChild(labelSpan);
+          tileEndChipEl.appendChild(lettersSpan);
+        }
         lettersSpan.textContent = endSuffix.display;
-        tileEndChipEl.appendChild(labelSpan);
-        tileEndChipEl.appendChild(lettersSpan);
         tileEndChipEl.classList.remove('is-empty');
       } else {
         tileEndChipEl.classList.add('is-empty');
@@ -1272,31 +1969,53 @@
       tileRowSummaryEl.textContent = summaryText;
     }
 
-    flushLeavingTiles();
     tileAreaEl.classList.remove('is-hidden');
     tileAreaEl.removeAttribute('aria-hidden');
 
     const allowAnim = tileHistoryReady;
     const nextCount = nextSpecs.length;
-    const prevCount = tileSlotEntries.length;
-    const sharedCount = Math.min(prevCount, nextCount);
+    activeTileCount = nextCount;
 
-    tileRowEl.style.setProperty('--tile-count', String(Math.max(1, nextCount)));
+    // Grow persistent DOM pool without ever removing or rebuilding existing nodes
+    while (tileSlotEntries.length < nextCount) {
+      const parts = createTileCardElement();
+      parts.el.classList.add('no-anim', 'is-unused');
+      tileRowEl.appendChild(parts.el);
+      tileSlotEntries.push({
+        ...parts,
+        isGhost: false,
+        known: false,
+        letter: '',
+        ghostOpacity: null,
+        lean: null,
+      });
+    }
 
-    // 1. Update shared slots in-place — only changed slots animate
+    // Update all pooled slots in place (unused slots hide with opacity/visibility/transform only)
     const reflipEntries = [];
-    for (let i = 0; i < sharedCount; i++) {
+    const revealingEntries = [];
+    for (let i = 0; i < tileSlotEntries.length; i++) {
       const entry = tileSlotEntries[i];
-      const next = nextSpecs[i];
       const { el, leanSpan, knownFace } = entry;
 
-      el.classList.remove('is-entering', 'is-appearing', 'is-leaving');
+      if (i >= nextCount) {
+        if (!el.classList.contains('is-unused')) {
+          el.classList.add('is-unused');
+        }
+        el.classList.remove('is-known', 'has-lean');
+        el.removeAttribute('title');
+        entry.known = false;
+        entry.letter = '';
+        entry.lean = null;
+        continue;
+      }
+
+      const next = nextSpecs[i];
+      const wasUnused = el.classList.contains('is-unused');
 
       if (next.isGhost) {
         el.style.setProperty('--ghost-opacity', next.ghostOpacity.toFixed(3));
-        if (!entry.isGhost) {
-          el.classList.add('is-ghost');
-        }
+        if (!entry.isGhost) el.classList.add('is-ghost');
       } else if (entry.isGhost) {
         el.classList.remove('is-ghost');
         el.style.removeProperty('--ghost-opacity');
@@ -1304,7 +2023,7 @@
 
       if (next.known) {
         el.removeAttribute('title');
-        if (!entry.known) {
+        if (!entry.known || wasUnused) {
           knownFace.textContent = next.letter;
           el.classList.add('is-known');
         } else if (entry.letter !== next.letter) {
@@ -1315,10 +2034,9 @@
             reflipEntries.push(el);
           }
         }
+        el.classList.remove('has-lean');
       } else {
-        if (entry.known) {
-          el.classList.remove('is-known');
-        }
+        if (entry.known) el.classList.remove('is-known');
         if (next.lean) {
           leanSpan.textContent = next.lean.letter;
           el.style.setProperty('--lean-opacity', next.lean.opacity.toFixed(3));
@@ -1330,6 +2048,13 @@
         }
       }
 
+      if (wasUnused) {
+        if (allowAnim) {
+          el.classList.remove('no-anim');
+        }
+        revealingEntries.push(el);
+      }
+
       entry.isGhost = next.isGhost;
       entry.known = next.known;
       entry.letter = next.letter;
@@ -1337,81 +2062,19 @@
       entry.lean = next.lean;
     }
 
-    // 2. Disappearing slots scale/fade out in ~200 ms
-    if (prevCount > nextCount) {
-      const removed = tileSlotEntries.splice(nextCount);
-      for (const entry of removed) {
-        const { el } = entry;
-        if (allowAnim && !reduced) {
-          el.classList.remove('is-entering', 'is-appearing');
-          el.classList.add('is-leaving');
-          const timerId = setTimeout(() => {
-            leavingTiles.delete(el);
-            if (el.parentNode) el.parentNode.removeChild(el);
-          }, 220);
-          leavingTiles.set(el, timerId);
-        } else if (el.parentNode) {
-          el.parentNode.removeChild(el);
-        }
-      }
-    }
+    updateTilePositions(nextCount);
 
-    // 3. Appearing slots scale/fade in ~200 ms
-    const enteringEls = [];
-    const instantMountedEls = [];
-    for (let i = prevCount; i < nextCount; i++) {
-      const next = nextSpecs[i];
-      const parts = createTileCardElement();
-      const { el, leanSpan, knownFace } = parts;
-
-      if (next.isGhost) {
-        el.classList.add('is-ghost');
-        el.style.setProperty('--ghost-opacity', next.ghostOpacity.toFixed(3));
-      }
-      if (next.known) {
-        knownFace.textContent = next.letter;
-        el.classList.add('is-known');
-      } else if (next.lean) {
-        leanSpan.textContent = next.lean.letter;
-        el.style.setProperty('--lean-opacity', next.lean.opacity.toFixed(3));
-        el.classList.add('has-lean');
-        el.setAttribute('title', LEAN_NOTE);
-      }
-
-      if (allowAnim) {
-        el.classList.add('is-entering', 'is-appearing');
-        enteringEls.push(el);
-      } else {
-        el.classList.add('no-anim');
-        instantMountedEls.push(el);
-      }
-
-      tileRowEl.appendChild(el);
-      tileSlotEntries.push({
-        ...parts,
-        isGhost: next.isGhost,
-        known: next.known,
-        letter: next.letter,
-        ghostOpacity: next.ghostOpacity,
-        lean: next.lean,
-      });
-    }
-
-    // 4. Commit a single reflow to trigger entering/reflip transitions cleanly
-    if (enteringEls.length > 0 || reflipEntries.length > 0 || instantMountedEls.length > 0) {
+    if (revealingEntries.length > 0 || reflipEntries.length > 0) {
       void tileRowEl.offsetWidth;
-      for (const el of enteringEls) {
-        el.classList.remove('is-entering');
-        setTimeout(() => {
-          el.classList.remove('is-appearing');
-        }, 220);
+      for (const el of revealingEntries) {
+        el.classList.remove('is-unused');
+        if (!allowAnim) {
+          el.classList.remove('no-anim');
+        }
       }
       for (const el of reflipEntries) {
         el.classList.remove('no-anim');
         el.classList.add('is-known');
-      }
-      for (const el of instantMountedEls) {
-        el.classList.remove('no-anim');
       }
     }
 
@@ -1480,6 +2143,9 @@
         currentCategory = item.name;
         prepareFreshGameView();
         sendCommand({ cmd: 'start', category: item.name }, { withThinking: true });
+        if (!dictWordsCache.has(item.name)) {
+          window.orb.send({ cmd: 'list_words', category: item.name });
+        }
       });
 
       categoryCards.push(card);
@@ -1692,7 +2358,6 @@
       afterWrongGuess: wrongGuessPending,
     });
     wrongGuessPending = false;
-    questionLeadEl.textContent = leadLine;
 
     setRingOpen(false);
     renderAttemptRing(msg.attemptsLeft, msg.maxAttempts);
@@ -1708,8 +2373,35 @@
 
     renderTileRow(msg.pattern, msg.hints);
     renderLetterStrip(msg.hints);
+
+    const isFirstTurn = !hasShownTurnInGame;
+    hasShownTurnInGame = true;
     showScreen('game');
-    startTypewriter(msg.text || '', activeTurnKind);
+
+    if (isFirstTurn) {
+      questionLeadEl.textContent = leadLine;
+      questionLeadEl.classList.remove('is-swapping');
+      questionTextEl.classList.remove('is-swapping');
+      triggerGameBlockEntrance(false);
+      startTypewriter(msg.text || '', activeTurnKind);
+    } else {
+      triggerGameBlockEntrance(true);
+      if (turnSwapTimer !== null) {
+        clearTimeout(turnSwapTimer);
+        turnSwapTimer = null;
+      }
+      const reduced = prefersReducedMotion();
+      questionLeadEl.classList.add('is-swapping');
+      questionTextEl.classList.add('is-swapping');
+      turnSwapTimer = setTimeout(() => {
+        turnSwapTimer = null;
+        questionLeadEl.textContent = leadLine;
+        questionLeadEl.classList.remove('is-swapping');
+        questionTextEl.classList.remove('is-swapping');
+        startTypewriter(msg.text || '', activeTurnKind);
+      }, reduced ? 100 : 120);
+    }
+
     syncDebugUI();
   }
 
@@ -1726,143 +2418,210 @@
     }
   }
 
-  // ---- Result screen & orb end behaviours ----
+  // ---- Result screen & orb end behaviours (fixed reserved layout, no pop-in, deferred reset) ----
   function completeResultAnimation() {
-    if (!resultAnimActive) return;
+    if (!resultAnimActive && resultButtonsVisible) return;
 
-    if (resultAnimKind === 'won') {
-      for (const card of resultWordTilesEl.querySelectorAll('.tile-card')) {
-        card.classList.add('is-known');
+    clearResultTimers();
+    resultPrefixEl.classList.add('is-shown');
+    resultHeadingEl.classList.add('is-shown');
+    resultDetailEl.classList.add('is-shown');
+    resultSkipHintEl.classList.remove('is-shown');
+
+    if (resultAnimKind === 'won' && resultTileCount > 0) {
+      resultWordTilesEl.classList.add('is-shown');
+      for (let i = 0; i < resultTileCount; i++) {
+        resultTilePool[i].el.classList.add('is-known');
       }
     }
 
-    clearResultTimers();
-    resultSkipHintEl.hidden = true;
-    resultActionsEl.hidden = false;
+    revealResultButtons(true);
     syncDebugUI();
   }
 
-  function startWinAnimation(word) {
+  function prepareResultTiles(word) {
     const cleanWord = String(word || '').trim().toUpperCase();
-    resultWordTilesEl.innerHTML = '';
+    resultTileCount = cleanWord.length;
+    ensureResultTilePool(cleanWord.length);
 
-    setRingOpen(false);
-    orb.setState('win');
-
-    const cards = [];
-    if (cleanWord) {
+    if (cleanWord.length > 0) {
       resultWordTilesEl.setAttribute('aria-label', `Secret word: ${cleanWord}`);
-      for (let i = 0; i < cleanWord.length; i++) {
-        const { el: card, knownFace } = createTileCardElement();
-        knownFace.textContent = cleanWord[i];
-        resultWordTilesEl.appendChild(card);
-        cards.push(card);
-      }
-      resultWordTilesEl.hidden = false;
     } else {
-      resultWordTilesEl.hidden = true;
+      resultWordTilesEl.setAttribute('aria-label', 'Revealed word');
     }
 
-    resultAnimActive = true;
-    resultAnimKind = 'won';
-    resultActionsEl.hidden = true;
-    resultSkipHintEl.hidden = false;
-
-    if (prefersReducedMotion()) {
-      for (const card of cards) card.classList.add('is-known');
-      scheduleResultTimer(completeResultAnimation, 420);
-      return;
+    for (let i = 0; i < resultTilePool.length; i++) {
+      const { el, knownFace } = resultTilePool[i];
+      el.classList.add('no-anim');
+      el.classList.remove('is-known');
+      if (i < cleanWord.length) {
+        knownFace.textContent = cleanWord[i];
+        el.classList.remove('is-unused');
+      } else {
+        knownFace.textContent = '';
+        el.classList.add('is-unused');
+      }
     }
 
-    const staggerMs = 95;
-    const baseDelay = 480;
-    cards.forEach((card, idx) => {
-      scheduleResultTimer(() => {
-        card.classList.add('is-known');
-      }, baseDelay + idx * staggerMs);
-    });
-
-    const totalMs = Math.max(1650, baseDelay + cards.length * staggerMs + 420);
-    scheduleResultTimer(completeResultAnimation, totalMs);
-  }
-
-  function startLoseAnimation() {
-    resultWordTilesEl.innerHTML = '';
-    resultWordTilesEl.hidden = true;
-
-    setRingOpen(true);
-    orb.setStrain(1);
-    orb.setState('lose');
-
-    resultAnimActive = true;
-    resultAnimKind = 'lost';
-    resultActionsEl.hidden = true;
-    resultSkipHintEl.hidden = false;
-
-    const totalMs = prefersReducedMotion() ? 450 : 1350;
-    scheduleResultTimer(completeResultAnimation, totalMs);
+    positionResultTiles(cleanWord.length);
+    void resultWordTilesEl.offsetWidth;
+    for (let i = 0; i < cleanWord.length; i++) {
+      resultTilePool[i].el.classList.remove('no-anim');
+    }
   }
 
   function renderResult(msg) {
     cancelPendingReveal();
     cancelTypewriter();
+    cancelBlockTimers();
+    cancelHelperTutorialTimer();
+    if (helperTutorialOpen) {
+      closeHelperTutorial({ skipPersist: true, returnFocus: false });
+    }
     clearResultTimers();
     stopPreviewSpeak();
     setWaiting(false);
+    const kind = msg.result === 'won' || msg.result === 'lost' || msg.result === 'no_word_fits'
+      ? msg.result
+      : 'finished';
+    if (kind === 'no_word_fits') {
+      closeWordInfoPanel({ returnFocus: false });
+    } else {
+      resetWordInfoState();
+    }
+    resultActionInFlight = false;
+    resultAnimKind = kind;
+    resultAnimActive = true;
 
-    resultWordTilesEl.hidden = true;
-    resultWordTilesEl.innerHTML = '';
-    resultSkipHintEl.hidden = true;
-    resultActionsEl.hidden = false;
-    btnResultUndo.hidden = true;
-    btnPlayAgain.hidden = !currentCategory;
+    // Decide final button set on entry (never changes afterwards)
+    if (kind === 'no_word_fits') {
+      resultActiveButtons = [btnResultUndo, btnPlayAgain, btnResultMenu];
+    } else {
+      resultActiveButtons = currentCategory ? [btnPlayAgain, btnResultMenu] : [btnResultMenu];
+    }
+    resultActionsEl.dataset.buttonCount = String(resultActiveButtons.length);
+    positionResultButtons(resultActiveButtons);
+    setResultButtonsInert();
 
-    if (msg.result === 'won') {
-      SCREENS.result.dataset.outcome = 'won';
-      if (resultPrefixEl) resultPrefixEl.textContent = '// TARGET ACQUIRED';
+    // Reset visibility classes (never hidden / display:none / DOM rebuild)
+    resultPrefixEl.classList.remove('is-shown');
+    resultHeadingEl.classList.remove('is-shown');
+    resultWordTilesEl.classList.remove('is-shown');
+    resultDetailEl.classList.remove('is-shown');
+    resultSkipHintEl.classList.remove('is-shown');
+
+    if (document.activeElement && resultButtons.includes(document.activeElement)) {
+      document.activeElement.blur();
+    }
+
+    SCREENS.result.dataset.outcome = kind;
+
+    if (kind === 'won') {
+      resultPrefixEl.textContent = '// TARGET ACQUIRED';
       resultHeadingEl.textContent = voice.getWinLine();
       resultDetailEl.textContent = `${msg.attemptsUsed} of ${msg.maxAttempts} attempts`;
+      prepareResultTiles(msg.word);
+      setRingOpen(false);
+      orb.setState('win');
       audio.play('win');
-      showScreen('result');
-      startWinAnimation(msg.word);
-    } else if (msg.result === 'lost') {
-      SCREENS.result.dataset.outcome = 'lost';
-      if (resultPrefixEl) resultPrefixEl.textContent = '// ATTEMPTS DEPLETED';
+    } else if (kind === 'lost') {
+      resultPrefixEl.textContent = '// ATTEMPTS DEPLETED';
       if (typeof msg.maxAttempts === 'number') {
         renderAttemptRing(0, msg.maxAttempts);
       }
       resultHeadingEl.textContent = voice.getLoseLine();
       resultDetailEl.textContent = `${msg.attemptsUsed} of ${msg.maxAttempts} attempts used`;
+      prepareResultTiles('');
+      setRingOpen(true);
+      orb.setStrain(1);
+      orb.setState('lose');
       audio.play('lose');
-      showScreen('result');
-      startLoseAnimation();
-    } else if (msg.result === 'no_word_fits') {
-      SCREENS.result.dataset.outcome = 'no_word_fits';
-      if (resultPrefixEl) resultPrefixEl.textContent = '// SIGNAL LOST';
+    } else if (kind === 'no_word_fits') {
+      resultPrefixEl.textContent = '// SIGNAL LOST';
+      resultHeadingEl.textContent = voice.getNoWordFitsLine();
+      resultDetailEl.textContent = 'Check your last answer';
+      prepareResultTiles('');
       setRingOpen(false);
       orb.setState('inconsistent');
-      resultHeadingEl.textContent = voice.getNoWordFitsLine();
-      resultDetailEl.textContent = '';
-      btnResultUndo.hidden = false;
-      showScreen('result');
     } else {
-      SCREENS.result.dataset.outcome = 'finished';
-      if (resultPrefixEl) resultPrefixEl.textContent = '// SESSION COMPLETE';
+      resultPrefixEl.textContent = '// SESSION COMPLETE';
       resultHeadingEl.textContent = 'Game over';
       resultDetailEl.textContent = '';
-      showScreen('result');
+      prepareResultTiles('');
     }
 
-    resetResultSelectionToDefault();
+    showScreen('result');
+
+    const reduced = prefersReducedMotion();
+    if (reduced) {
+      scheduleResultTimer(() => {
+        resultPrefixEl.classList.add('is-shown');
+        resultHeadingEl.classList.add('is-shown');
+      }, 60);
+      scheduleResultTimer(() => {
+        resultDetailEl.classList.add('is-shown');
+        if (kind === 'won' && resultTileCount > 0) {
+          resultWordTilesEl.classList.add('is-shown');
+          for (let i = 0; i < resultTileCount; i++) {
+            resultTilePool[i].el.classList.add('is-known');
+          }
+        }
+      }, 120);
+      scheduleResultTimer(() => {
+        revealResultButtons(true);
+        resultAnimActive = false;
+        syncDebugUI();
+      }, 180);
+      syncDebugUI();
+      return;
+    }
+
+    // Standard sequence:
+    // t=0: orb animation already running (carried over seamlessly)
+    // t=150ms: heading & prefix fade in
+    // t=350ms: sub-caption & (on win) word tiles reveal with staggered flips
+    // t=700ms: buttons fade up together (40ms stagger between buttons)
+    scheduleResultTimer(() => {
+      resultPrefixEl.classList.add('is-shown');
+      resultHeadingEl.classList.add('is-shown');
+      resultSkipHintEl.classList.add('is-shown');
+    }, 150);
+
+    scheduleResultTimer(() => {
+      resultDetailEl.classList.add('is-shown');
+      if (kind === 'won' && resultTileCount > 0) {
+        resultWordTilesEl.classList.add('is-shown');
+        const staggerMs = 95;
+        for (let i = 0; i < resultTileCount; i++) {
+          const card = resultTilePool[i].el;
+          scheduleResultTimer(() => {
+            card.classList.add('is-known');
+          }, i * staggerMs);
+        }
+      }
+    }, 350);
+
+    scheduleResultTimer(() => {
+      resultSkipHintEl.classList.remove('is-shown');
+      revealResultButtons(false);
+      resultAnimActive = false;
+      syncDebugUI();
+    }, 700);
+
     syncDebugUI();
   }
 
   function showEngineError(info) {
     cancelPendingReveal();
     cancelTypewriter();
+    cancelHelperTutorialTimer();
+    if (helperTutorialOpen) {
+      closeHelperTutorial({ skipPersist: true, returnFocus: false });
+    }
     clearResultTimers();
     stopPreviewSpeak();
     setWaiting(false);
+    resetWordInfoState();
     errorTitleEl.textContent = (info && info.title) || 'Engine Error';
     errorMessageEl.textContent =
       (info && info.message) || 'The game engine encountered an unexpected error.';
@@ -1905,6 +2664,12 @@
         if (currentScreen === 'dictionary' && dictActiveCategory === cat) {
           renderDictionaryWords();
         }
+        if (currentScreen === 'game' && currentCategory && currentCategory.toLowerCase() === cat.toLowerCase()) {
+          if (wordInfoInputEl && wordInfoInputEl.value.trim() !== '') {
+            if (wordInfoPanelOpen) updateWordInfoAutocomplete();
+            renderWordInfoFacts(wordInfoInputEl.value);
+          }
+        }
       }
     } else if (msg.type === 'turn') {
       handleTurnMessage(msg);
@@ -1933,6 +2698,7 @@
     cancelPendingReveal();
     clearResultTimers();
     setWaiting(false);
+    resetWordInfoState();
     cachedCategories = null;
     dictWordsCache.clear();
     if (currentScreen === 'error') {
@@ -1945,7 +2711,7 @@
 
   // Clicking anywhere on Result screen during animation skips ahead
   SCREENS.result.addEventListener('click', () => {
-    if (resultAnimActive) {
+    if (resultAnimActive && !resultButtonsVisible) {
       completeResultAnimation();
     }
   });
@@ -2022,30 +2788,115 @@
   }
 
   function backToMenu() {
-    cancelPendingReveal();
-    cancelTypewriter();
-    clearResultTimers();
-    stopPreviewSpeak();
-    resetTileHistory();
-    resetHintsBaseline();
-    sampleGameIndex = -1;
-    syncSampleGameUI();
-    voice.resetGame();
-    setWaiting(false);
-    gameStartCandidates = null;
-    wrongGuessPending = false;
-    activeTurnKind = 'question';
-    ringSegmentCount = 0;
-    ringSegments = [];
-    ringGroup.innerHTML = '';
-    gameNoticeEl.textContent = '';
-    showScreen('menu');
+    const leavingResult = currentScreen === 'result';
+    const doReset = () => {
+      cancelPendingReveal();
+      cancelTypewriter();
+      cancelBlockTimers();
+      clearResultTimers();
+      stopPreviewSpeak();
+      resetTileHistory();
+      resetHintsBaseline();
+      resetGameBlockEntrance();
+      cancelHelperTutorialTimer();
+      if (helperTutorialOpen) {
+        closeHelperTutorial({ skipPersist: true, returnFocus: false });
+      }
+      resetWordInfoState();
+      sampleGameIndex = -1;
+      syncSampleGameUI();
+      voice.resetGame();
+      setWaiting(false);
+      gameStartCandidates = null;
+      wrongGuessPending = false;
+      activeTurnKind = 'question';
+      ringSegmentCount = 0;
+      ringSegments = [];
+      ringGroup.innerHTML = '';
+      gameNoticeEl.textContent = '';
+      setRingOpen(false);
+      setRingVisible(false);
+      orb.reset();
+    };
+
+    if (leavingResult) {
+      if (resultActionInFlight) return;
+      resultActionInFlight = true;
+      setResultButtonsInert();
+      showScreen('menu', { onSwapped: doReset });
+    } else {
+      doReset();
+      showScreen('menu');
+    }
   }
 
   btnYes.addEventListener('click', answerYes);
   btnNo.addEventListener('click', answerNo);
   btnUndo.addEventListener('click', doUndo);
   btnMenu.addEventListener('click', backToMenu);
+
+  // Helper drawer & tutorial dialog UI bindings
+  if (btnWordInfoChip) {
+    btnWordInfoChip.addEventListener('click', toggleWordInfoPanel);
+  }
+  if (btnWordInfoClose) {
+    btnWordInfoClose.addEventListener('click', () => closeWordInfoPanel({ returnFocus: true }));
+  }
+  if (btnHelperHow) {
+    btnHelperHow.addEventListener('click', () => {
+      openHelperTutorial({ persist: false, returnFocusTo: btnWordInfoChip });
+    });
+  }
+  if (btnHelperTutorialDismiss) {
+    btnHelperTutorialDismiss.addEventListener('click', () => {
+      if (performance.now() - helperTutorialShownAt < HELPER_TUTORIAL_GUARD_MS) return;
+      closeHelperTutorial({ returnFocus: true });
+    });
+  }
+  if (helperTutorialBackdropEl) {
+    // Backdrop clicks intentionally never dismiss the tutorial dialog
+    helperTutorialBackdropEl.addEventListener('click', (event) => {
+      if (event.target === helperTutorialBackdropEl) {
+        event.stopPropagation();
+      }
+    });
+  }
+  if (wordInfoInputEl) {
+    wordInfoInputEl.addEventListener('input', () => {
+      updateWordInfoAutocomplete();
+      scheduleWordInfoFactsUpdate(wordInfoInputEl.value);
+    });
+    wordInfoInputEl.addEventListener('blur', () => {
+      closeWordInfoListbox();
+    });
+    wordInfoInputEl.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (!wordInfoListboxOpen) updateWordInfoAutocomplete();
+        if (wordInfoSuggestions.length > 0) {
+          setWordInfoActiveOption(wordInfoActiveOptionIndex + 1);
+        }
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!wordInfoListboxOpen) updateWordInfoAutocomplete();
+        if (wordInfoSuggestions.length > 0) {
+          const next = wordInfoActiveOptionIndex <= 0
+            ? wordInfoSuggestions.length - 1
+            : wordInfoActiveOptionIndex - 1;
+          setWordInfoActiveOption(next);
+        }
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        if (wordInfoListboxOpen && wordInfoActiveOptionIndex >= 0 && wordInfoSuggestions[wordInfoActiveOptionIndex]) {
+          selectWordInfoSuggestion(wordInfoSuggestions[wordInfoActiveOptionIndex]);
+        } else {
+          closeWordInfoListbox();
+          flushWordInfoFactsUpdate(wordInfoInputEl.value);
+        }
+      }
+    });
+  }
 
   // Synced audio controls (Menu + Game status line)
   const muteButtons = [btnMute, btnMenuMute];
@@ -2091,19 +2942,27 @@
 
   audio.onChange(syncAudioUI);
 
-  // Result actions
+  // Result actions (double-click protected, deferred orb reset)
   btnResultUndo.addEventListener('click', () => {
-    if (waitingForEngine) return;
+    if (waitingForEngine || resultActionInFlight || !resultButtonsVisible) return;
+    resultActionInFlight = true;
+    setResultButtonsInert();
+    setRingOpen(false);
     sendCommand({ cmd: 'undo' });
   });
 
   btnPlayAgain.addEventListener('click', () => {
-    if (!currentCategory || waitingForEngine) return;
-    prepareFreshGameView();
+    if (!currentCategory || waitingForEngine || resultActionInFlight || !resultButtonsVisible) return;
+    resultActionInFlight = true;
+    setResultButtonsInert();
+    prepareFreshGameView({ deferReset: true });
     sendCommand({ cmd: 'start', category: currentCategory }, { withThinking: true });
   });
 
-  btnResultMenu.addEventListener('click', backToMenu);
+  btnResultMenu.addEventListener('click', () => {
+    if (resultActionInFlight || !resultButtonsVisible) return;
+    backToMenu();
+  });
 
   // Sync mouse hover and DOM focus with keyboard result selection
   resultButtons.forEach((btn) => {
@@ -2124,6 +2983,7 @@
 
   // Error screen action
   btnRestart.addEventListener('click', () => {
+    resetWordInfoState();
     window.orb.restart();
   });
 
@@ -2522,8 +3382,8 @@
       resetHintsBaseline();
       sampleGameIndex = -1;
       syncSampleGameUI();
-      resultSkipHintEl.hidden = true;
-      resultActionsEl.hidden = false;
+      resultSkipHintEl.classList.remove('is-shown');
+      revealResultButtons(true);
       syncDebugUI();
     });
 
@@ -2539,12 +3399,19 @@
           gameStartCandidates = null;
           resetHintsBaseline();
           resetTileHistory();
+          resetGameBlockEntrance();
         } else {
           sampleGameIndex += 1;
         }
 
         syncSampleGameUI();
         revealTurn(SAMPLE_GAME_TURNS[sampleGameIndex].payload);
+      });
+    }
+
+    if (debugLayoutCheckBtn) {
+      debugLayoutCheckBtn.addEventListener('click', () => {
+        runLayoutShiftCheck();
       });
     }
 
@@ -2561,6 +3428,54 @@
     }
 
     syncSampleGameUI();
+
+    // Helper dev controls (fill sample word, show tutorial, reset tutorial)
+    const SAMPLE_WORDINFO_WORDS = ['cherry', 'apple', 'banana', 'South Korea'];
+    let sampleWordInfoIdx = 0;
+
+    if (debugWordInfoSampleBtn) {
+      debugWordInfoSampleBtn.addEventListener('click', () => {
+        if (currentScreen !== 'game') {
+          cancelPendingReveal();
+          clearResultTimers();
+          stopPreviewSpeak();
+          if (!currentCategory) currentCategory = 'Preview';
+          if (gameStartCandidates === null) gameStartCandidates = 65;
+          revealTurn(SAMPLE_GAME_TURNS[0].payload);
+          triggerGameBlockEntrance(true);
+        }
+        const sampleWord = SAMPLE_WORDINFO_WORDS[sampleWordInfoIdx % SAMPLE_WORDINFO_WORDS.length];
+        sampleWordInfoIdx += 1;
+        openWordInfoPanel({ skipFocus: true });
+        if (wordInfoInputEl) wordInfoInputEl.value = sampleWord;
+        closeWordInfoListbox();
+        flushWordInfoFactsUpdate(sampleWord);
+        if (debugWordInfoStatusEl) debugWordInfoStatusEl.textContent = `(${sampleWord})`;
+      });
+    }
+
+    if (debugHelperShowTutorialBtn) {
+      debugHelperShowTutorialBtn.addEventListener('click', () => {
+        if (currentScreen !== 'game') {
+          cancelPendingReveal();
+          clearResultTimers();
+          stopPreviewSpeak();
+          if (!currentCategory) currentCategory = 'Preview';
+          if (gameStartCandidates === null) gameStartCandidates = 65;
+          revealTurn(SAMPLE_GAME_TURNS[0].payload);
+          triggerGameBlockEntrance(true);
+        }
+        openHelperTutorial({ persist: false, returnFocusTo: btnWordInfoChip });
+        if (debugWordInfoStatusEl) debugWordInfoStatusEl.textContent = '(tutorial shown)';
+      });
+    }
+
+    if (debugHelperResetTutorialBtn) {
+      debugHelperResetTutorialBtn.addEventListener('click', () => {
+        setHelperTutorialDismissedFlag(false);
+        if (debugWordInfoStatusEl) debugWordInfoStatusEl.textContent = '(tutorial reset)';
+      });
+    }
 
     for (const sample of FAKE_TURNS) {
       const btn = document.createElement('button');
@@ -2609,6 +3524,409 @@
     });
   }
 
+  function runLayoutShiftCheck() {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const gameControlsEl = document.querySelector('.game-controls');
+    const tileMetaRowEl = document.querySelector('.tile-meta-row');
+    const targets = {
+      orb: () => gameOrbSlotEl,
+      ring: () => ringGroup,
+      prefix: () => questionLeadEl,
+      question: () => questionAreaEl,
+      badge: () => lengthBadgeEl,
+      tiles: () => tileRowEl,
+      chip: () => tileMetaRowEl,
+      strip: () => letterStripWrapEl,
+      buttons: () => gameControlsEl,
+    };
+
+    const baselineRects = {};
+    const maxShift = {};
+    const keys = Object.keys(targets);
+    for (const k of keys) maxShift[k] = 0;
+
+    function sample(includeResultOrb) {
+      for (const k of keys) {
+        if (includeResultOrb && k !== 'orb' && k !== 'ring') continue;
+        const el = k === 'orb' && includeResultOrb
+          ? SCREENS.result.querySelector('[data-orb-slot]')
+          : targets[k]();
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (!baselineRects[k]) {
+          baselineRects[k] = rect.top;
+        } else {
+          const dy = Math.abs(rect.top - baselineRects[k]);
+          if (dy > maxShift[k]) maxShift[k] = dy;
+        }
+      }
+    }
+
+    const twoLineQuestion = {
+      type: 'turn',
+      kind: 'question',
+      text: 'Does your word start with a vowel and contain at least one repeating letter anywhere inside it?',
+      attemptsLeft: 7,
+      maxAttempts: 9,
+      candidatesLeft: 14,
+      pattern: null,
+      hints: {
+        minLength: 5,
+        maxLength: 9,
+        fromStart: ['S', null, null, null, null],
+        fromEnd: [null, null, null, 'E', 'S'],
+        alwaysLetters: ['S', 'E'],
+        neverLetters: ['Q', 'X', 'Z'],
+      },
+    };
+
+    const steps = [
+      { label: '3-12', payload: SAMPLE_GAME_TURNS[0].payload },
+      { label: '8-12', payload: {
+          type: 'turn', kind: 'question', text: 'Does your word contain double letters?',
+          attemptsLeft: 8, maxAttempts: 9, candidatesLeft: 18, pattern: null,
+          hints: { minLength: 8, maxLength: 12, fromStart: [null,null,null,null,null,null,null,null], fromEnd: [null,null,null,null,null,null,null,null], alwaysLetters: [], neverLetters: ['Q','X','Z'] }
+        }
+      },
+      { label: '2-line', payload: twoLineQuestion },
+      { label: '9-9', payload: SAMPLE_GAME_TURNS[3].payload },
+      { label: 'undo 8-12', payload: {
+          type: 'turn', kind: 'question', text: 'Does your word contain double letters?',
+          attemptsLeft: 8, maxAttempts: 9, candidatesLeft: 18, pattern: null,
+          hints: { minLength: 8, maxLength: 12, fromStart: [null,null,null,null,null,null,null,null], fromEnd: [null,null,null,null,null,null,null,null], alwaysLetters: [], neverLetters: ['Q','X','Z'] }
+        }
+      },
+      { label: 'undo 3-12', payload: SAMPLE_GAME_TURNS[0].payload },
+      { label: 'hints null', payload: {
+          type: 'turn', kind: 'question', text: 'Short?',
+          attemptsLeft: 9, maxAttempts: 9, candidatesLeft: 65, pattern: null, hints: null
+        }
+      },
+    ];
+
+    if (debugLayoutCheckBtn) debugLayoutCheckBtn.disabled = true;
+    if (debugLayoutReportEl) {
+      debugLayoutReportEl.hidden = false;
+      debugLayoutReportEl.textContent = 'Running layout shift check...';
+    }
+
+    return (async () => {
+      try {
+        cancelPendingReveal();
+        clearResultTimers();
+        stopPreviewSpeak();
+        if (!currentCategory) currentCategory = 'Preview';
+        gameStartCandidates = null;
+        resetHintsBaseline();
+        resetTileHistory();
+        resetGameBlockEntrance();
+        showScreen('game');
+        await wait(240);
+
+        // Reveal first turn and let entrance settle before measuring steady-state positions
+        triggerGameBlockEntrance(true);
+        revealTurn(steps[0].payload);
+        await wait(600);
+        sample(false);
+
+        for (let i = 1; i < steps.length; i++) {
+          revealTurn(steps[i].payload);
+          await wait(260);
+          sample(false);
+        }
+
+        // Helper drawer + tutorial overlay checks: open, autocomplete, word changes, close, tutorial show/dismiss -> 0 px shift
+        const wordInfoShiftKeys = ['orb', 'ring', 'question', 'buttons'];
+        const wordInfoBase = {};
+        const wordInfoMaxShift = {};
+        for (const k of wordInfoShiftKeys) {
+          const el = targets[k]();
+          wordInfoBase[k] = el ? el.getBoundingClientRect().top : 0;
+          wordInfoMaxShift[k] = 0;
+        }
+        function sampleWordInfo() {
+          for (const k of wordInfoShiftKeys) {
+            const el = targets[k]();
+            if (!el) continue;
+            const dy = Math.abs(el.getBoundingClientRect().top - wordInfoBase[k]);
+            if (dy > wordInfoMaxShift[k]) wordInfoMaxShift[k] = dy;
+          }
+          sample(false);
+        }
+        const prevPreviewWords = dictWordsCache.get('Preview');
+        dictWordsCache.set('Preview', ['apple', 'apricot', 'banana', 'cherry', 'cherimoya', 'cantaloupe', 'cranberry', 'peach']);
+
+        // Tutorial show & dismiss check (without modifying persisted flag)
+        openHelperTutorial({ persist: false, skipFocus: true });
+        await wait(260);
+        sampleWordInfo();
+        closeHelperTutorial({ skipPersist: true, returnFocus: false });
+        await wait(240);
+        sampleWordInfo();
+
+        openWordInfoPanel({ skipFocus: true });
+        await wait(260);
+        sampleWordInfo();
+        const panelHeights = [];
+        if (wordInfoPanelEl) panelHeights.push(wordInfoPanelEl.getBoundingClientRect().height);
+
+        wordInfoInputEl.value = 'ch';
+        updateWordInfoAutocomplete();
+        flushWordInfoFactsUpdate('ch');
+        await wait(60);
+        sampleWordInfo();
+        if (wordInfoPanelEl) panelHeights.push(wordInfoPanelEl.getBoundingClientRect().height);
+
+        selectWordInfoSuggestion('cherry');
+        await wait(60);
+        sampleWordInfo();
+        if (wordInfoPanelEl) panelHeights.push(wordInfoPanelEl.getBoundingClientRect().height);
+
+        wordInfoInputEl.value = 'apple';
+        flushWordInfoFactsUpdate('apple');
+        await wait(60);
+        sampleWordInfo();
+        if (wordInfoPanelEl) panelHeights.push(wordInfoPanelEl.getBoundingClientRect().height);
+
+        wordInfoInputEl.value = 'South Korea';
+        flushWordInfoFactsUpdate('South Korea');
+        await wait(60);
+        sampleWordInfo();
+        if (wordInfoPanelEl) panelHeights.push(wordInfoPanelEl.getBoundingClientRect().height);
+
+        wordInfoInputEl.value = 'United States of America';
+        flushWordInfoFactsUpdate('United States of America');
+        await wait(60);
+        sampleWordInfo();
+        if (wordInfoPanelEl) panelHeights.push(wordInfoPanelEl.getBoundingClientRect().height);
+
+        wordInfoInputEl.value = '';
+        flushWordInfoFactsUpdate('');
+        await wait(60);
+        sampleWordInfo();
+        if (wordInfoPanelEl) panelHeights.push(wordInfoPanelEl.getBoundingClientRect().height);
+
+        closeWordInfoPanel({ returnFocus: false });
+        await wait(260);
+        sampleWordInfo();
+        resetWordInfoState();
+
+        if (prevPreviewWords === undefined) dictWordsCache.delete('Preview');
+        else dictWordsCache.set('Preview', prevPreviewWords);
+
+        const panelHeightDelta = panelHeights.length > 1
+          ? Number((Math.max(...panelHeights) - Math.min(...panelHeights)).toFixed(2))
+          : 0;
+
+        // Extended Result screen checks: won (3-letter), won (12-letter), lost, no_word_fits -> Undo -> Play again
+        const resOrbSlotEl = SCREENS.result.querySelector('[data-orb-slot]');
+        const resTargets = {
+          orb: () => resOrbSlotEl,
+          ring: () => resOrbSlotEl ? resOrbSlotEl.querySelector('.orb-overlay') : ringGroup,
+          prefix: () => resultPrefixEl,
+          heading: () => resultHeadingEl,
+          tiles: () => resultWordTilesEl,
+          detail: () => resultDetailEl,
+          skipHint: () => resultSkipHintEl,
+          actions: () => resultActionsEl,
+          btnUndo: () => btnResultUndo,
+          btnPlayAgain: () => btnPlayAgain,
+          btnMenu: () => btnResultMenu,
+        };
+        const resKeys = Object.keys(resTargets);
+        const resBase = {};
+        const resMaxShift = {};
+        for (const k of resKeys) resMaxShift[k] = 0;
+        const btnRowTops = {};
+        let resMutations = 0;
+
+        function sampleResult(tag) {
+          for (const k of resKeys) {
+            const el = resTargets[k]();
+            if (!el) continue;
+            // Use offsetTop for buttons (their fade-up intentionally uses translateY(6px)->0),
+            // and getBoundingClientRect().top for all reserved rows/orb/ring.
+            const isBtn = k === 'btnUndo' || k === 'btnPlayAgain' || k === 'btnMenu';
+            const y = isBtn ? el.offsetTop : el.getBoundingClientRect().top;
+            if (resBase[k] === undefined) {
+              resBase[k] = y;
+            } else {
+              const dy = Math.abs(y - resBase[k]);
+              if (dy > resMaxShift[k]) resMaxShift[k] = dy;
+            }
+          }
+          if (tag) {
+            btnRowTops[tag] = Number(resultActionsEl.getBoundingClientRect().top.toFixed(2));
+          }
+        }
+
+        const resultSeq = [
+          { tag: 'won3', msg: { type: 'end', result: 'won', attemptsUsed: 4, maxAttempts: 9, word: 'fig' } },
+          { tag: 'won12', msg: { type: 'end', result: 'won', attemptsUsed: 7, maxAttempts: 9, word: 'passionfruit' } },
+          { tag: 'lost', msg: { type: 'end', result: 'lost', attemptsUsed: 9, maxAttempts: 9 } },
+          { tag: 'no_word_fits', msg: { type: 'end', result: 'no_word_fits' } },
+        ];
+
+        // Pre-warm pool for mutation check after screen appears
+        ensureResultTilePool(12);
+        const observer = new MutationObserver((records) => {
+          for (const rec of records) {
+            if (rec.type === 'childList' && (rec.addedNodes.length > 0 || rec.removedNodes.length > 0)) {
+              resMutations += 1;
+            }
+          }
+        });
+
+        let result12Fit = true;
+        let resHiddenCount = 0;
+        let resDisplayNoneCount = 0;
+
+        for (const item of resultSeq) {
+          renderResult(item.msg);
+          await wait(140); // after screen crossfade swap
+          sampleResult(item.tag);
+
+          observer.observe(resultBlockEl, { childList: true, subtree: true });
+          await wait(200);
+          sampleResult();
+          await wait(450);
+          sampleResult();
+          await wait(280); // buttons settled
+          sampleResult(item.tag);
+          observer.disconnect();
+
+          if (item.tag === 'won12') {
+            const activeCards = Array.from(resultWordTilesEl.querySelectorAll('.tile-card:not(.is-unused)'));
+            const rects = activeCards.map((c) => c.getBoundingClientRect());
+            result12Fit = activeCards.length === 12;
+            for (let i = 0; i < rects.length; i++) {
+              if (rects[i].left < 0 || rects[i].right > window.innerWidth) result12Fit = false;
+              if (i > 0 && rects[i - 1].right > rects[i].left + 0.1) result12Fit = false;
+            }
+          }
+
+          resHiddenCount += resultBlockEl.querySelectorAll('[hidden]').length;
+          resDisplayNoneCount += Array.from(resultBlockEl.querySelectorAll('*')).filter(
+            (el) => getComputedStyle(el).display === 'none'
+          ).length;
+        }
+
+        // Test Undo from no_word_fits back to game (orb preserved, not reset)
+        const orbFocusBeforeUndo = orb.getValues().focus;
+        renderResult({ type: 'end', result: 'no_word_fits' });
+        await wait(1000);
+        setRingOpen(false);
+        revealTurn(steps[0].payload);
+        triggerGameBlockEntrance(true);
+        await wait(250);
+        const undoPreservedOrb = orb.getState() !== 'idle';
+
+        // Test Play again deferred reset
+        renderResult({ type: 'end', result: 'won', attemptsUsed: 5, maxAttempts: 9, word: 'banana' });
+        await wait(1000);
+        prepareFreshGameView({ deferReset: true });
+        await wait(250);
+        revealTurn(steps[0].payload);
+        triggerGameBlockEntrance(true);
+        await wait(250);
+
+        const rounded = {};
+        let allZero = true;
+        for (const k of keys) {
+          const val = Number(maxShift[k].toFixed(2));
+          rounded[k] = val;
+          if (val > 0.01) allZero = false;
+        }
+
+        const wordInfoRounded = {};
+        let wordInfoAllZero = true;
+        for (const k of wordInfoShiftKeys) {
+          const val = Number(wordInfoMaxShift[k].toFixed(2));
+          wordInfoRounded[k] = val;
+          if (val > 0.01) wordInfoAllZero = false;
+        }
+        const panelHeightStable = panelHeightDelta <= 0.01;
+
+        const resRounded = {};
+        let resAllZero = true;
+        for (const k of resKeys) {
+          const val = Number(resMaxShift[k].toFixed(2));
+          resRounded[k] = val;
+          if (val > 0.01) resAllZero = false;
+        }
+
+        const btnTopVals = Object.values(btnRowTops);
+        const btnRowsIdentical = btnTopVals.every((v) => Math.abs(v - btnTopVals[0]) <= 0.01);
+
+        const overallPass =
+          allZero &&
+          wordInfoAllZero &&
+          panelHeightStable &&
+          resAllZero &&
+          btnRowsIdentical &&
+          result12Fit &&
+          resHiddenCount === 0 &&
+          resDisplayNoneCount === 0 &&
+          resMutations === 0;
+
+        const lines = [
+          `viewport: ${window.innerWidth}x${window.innerHeight}`,
+          `status: ${overallPass ? 'PASS (0 px shift)' : 'FAIL'}`,
+          '-- game --',
+          ...keys.map((k) => `${k.padEnd(9)} max dy: ${rounded[k]} px`),
+          '-- helper --',
+          ...wordInfoShiftKeys.map((k) => `${k.padEnd(9)} max dy: ${wordInfoRounded[k]} px`),
+          `panel dh: ${panelHeightDelta} px`,
+          '-- result --',
+          ...resKeys.map((k) => `${k.padEnd(12)} max dy: ${resRounded[k]} px`),
+          `btnRow identical: ${btnRowsIdentical} (${JSON.stringify(btnRowTops)})`,
+          `12 tiles fit: ${result12Fit}, hidden: ${resHiddenCount}, display:none: ${resDisplayNoneCount}, muts: ${resMutations}`,
+          `undo orb live: ${undoPreservedOrb}`,
+        ];
+        if (debugLayoutReportEl) {
+          debugLayoutReportEl.textContent = lines.join('\n');
+        }
+        return {
+          viewport: `${window.innerWidth}x${window.innerHeight}`,
+          allZero,
+          wordInfoAllZero,
+          panelHeightDelta,
+          panelHeightStable,
+          wordInfoMaxShift: wordInfoRounded,
+          resAllZero,
+          btnRowsIdentical,
+          btnRowTops,
+          result12Fit,
+          resHiddenCount,
+          resDisplayNoneCount,
+          resMutations,
+          undoPreservedOrb,
+          orbFocusBeforeUndo,
+          overallPass,
+          maxShift: rounded,
+          resMaxShift: resRounded,
+        };
+      } finally {
+        if (debugLayoutCheckBtn) debugLayoutCheckBtn.disabled = false;
+      }
+    })();
+  }
+
+  window.addEventListener('resize', () => {
+    if (activeTileCount > 0) {
+      updateTilePositions(activeTileCount);
+    }
+    if (resultTileCount > 0) {
+      positionResultTiles(resultTileCount);
+    }
+    if (resultActiveButtons.length > 0) {
+      positionResultButtons(resultActiveButtons);
+    }
+    if (currentScreen === 'game') {
+      updateHelperOrbOverlap();
+    }
+  });
+
   function toggleDebugPanel() {
     if (!devPanelAllowed || !debugPanelEl) return;
     debugPanelEl.hidden = !debugPanelEl.hidden;
@@ -2635,18 +3953,55 @@
       return;
     }
 
+    // While Helper tutorial modal is open, suspend all gameplay shortcuts and trap focus inside
+    if (helperTutorialOpen) {
+      if (event.key === 'F11') return;
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        if (btnHelperTutorialDismiss) btnHelperTutorialDismiss.focus();
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeHelperTutorial({ returnFocus: true });
+        return;
+      }
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (performance.now() - helperTutorialShownAt < HELPER_TUTORIAL_GUARD_MS) {
+          return;
+        }
+        closeHelperTutorial({ returnFocus: true });
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+
     if (event.ctrlKey || event.metaKey || event.altKey) return;
 
-    // Inside Dictionary search input: allow typing freely, Esc clears search or returns to menu
+    // Inside an editable input: ignore global hotkeys (Y, N, U, M, I, H), handle Esc only
     if (isEditableElement(document.activeElement)) {
-      if (event.key === 'Escape' && currentScreen === 'dictionary') {
-        event.preventDefault();
-        if (dictSearchEl.value !== '') {
-          dictSearchEl.value = '';
-          renderDictionaryWords();
-        } else {
-          dictSearchEl.blur();
-          showScreen('menu');
+      if (event.key === 'Escape') {
+        if (currentScreen === 'dictionary') {
+          event.preventDefault();
+          if (dictSearchEl.value !== '') {
+            dictSearchEl.value = '';
+            renderDictionaryWords();
+          } else {
+            dictSearchEl.blur();
+            showScreen('menu');
+          }
+        } else if (currentScreen === 'game' && wordInfoPanelOpen) {
+          event.preventDefault();
+          if (wordInfoListboxOpen) {
+            closeWordInfoListbox();
+          } else {
+            closeWordInfoPanel({ returnFocus: true });
+          }
         }
       }
       return;
@@ -2661,7 +4016,10 @@
     }
 
     if (currentScreen === 'game') {
-      if (key === 'y') {
+      if (key === 'h') {
+        event.preventDefault();
+        toggleWordInfoPanel();
+      } else if (key === 'y') {
         event.preventDefault();
         answerYes();
       } else if (key === 'n') {
@@ -2675,7 +4033,13 @@
         toggleStatusLine();
       } else if (event.key === 'Escape') {
         event.preventDefault();
-        backToMenu();
+        if (wordInfoListboxOpen) {
+          closeWordInfoListbox();
+        } else if (wordInfoPanelOpen) {
+          closeWordInfoPanel({ returnFocus: true });
+        } else {
+          backToMenu();
+        }
       }
     } else if (
       event.key === 'Escape' &&
@@ -2735,6 +4099,8 @@
       devPanelAllowed = !packaged;
       if (packaged && debugPanelEl) {
         debugPanelEl.remove();
+      } else if (!packaged) {
+        window.__runLayoutShiftCheck = runLayoutShiftCheck;
       }
     });
   }

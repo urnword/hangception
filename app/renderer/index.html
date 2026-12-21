@@ -72,27 +72,29 @@
           <span class="voice-waveform__bar"></span>
         </div>
 
-        <div id="question-area" class="question-area">
-          <p id="question-lead" class="question-lead" aria-live="polite"></p>
-          <p id="question-text" class="question-text" aria-live="polite" aria-atomic="true"></p>
-        </div>
+        <!-- Fixed-size game info block: prefix, question, length badge, tile row, end chip, a-z strip -->
+        <div id="game-info-block" class="game-info-block is-entering">
+          <p id="question-lead" class="question-lead game-block-row" aria-live="polite"></p>
+          <div id="question-area" class="question-area game-block-row">
+            <p id="question-text" class="question-text" aria-live="polite" aria-atomic="true"></p>
+          </div>
 
-        <!-- Word tile row + optional length readout + mixed-length end chip (hidden cleanly with no layout shift) -->
-        <div id="tile-area" class="tile-area is-hidden" aria-hidden="true">
-          <span id="length-badge" class="length-badge is-empty" aria-hidden="true"></span>
-          <div class="tile-row-wrap" aria-hidden="true">
-            <div id="tile-row" class="tile-row"></div>
-            <div class="tile-meta-row">
+          <div id="tile-area" class="tile-area is-hidden" aria-hidden="true">
+            <span id="length-badge" class="length-badge game-block-row is-empty" aria-hidden="true"></span>
+            <div class="tile-row-wrap game-block-row" aria-hidden="true">
+              <div id="tile-row" class="tile-row"></div>
+            </div>
+            <div class="tile-meta-row game-block-row" aria-hidden="true">
               <span id="tile-end-chip" class="tile-end-chip is-empty"></span>
             </div>
+            <p id="tile-row-summary" class="sr-only"></p>
           </div>
-          <p id="tile-row-summary" class="sr-only"></p>
-        </div>
 
-        <!-- Display-only A-Z letter strip (hidden when hints are absent/null) -->
-        <div id="letter-strip-wrap" class="letter-strip-wrap" hidden>
-          <div id="letter-strip" class="letter-strip" aria-hidden="true"></div>
-          <p id="letter-strip-summary" class="sr-only"></p>
+          <!-- Display-only A-Z letter strip (always in DOM, hidden with opacity/visibility) -->
+          <div id="letter-strip-wrap" class="letter-strip-wrap game-block-row is-hidden" aria-hidden="true">
+            <div id="letter-strip" class="letter-strip" aria-hidden="true"></div>
+            <p id="letter-strip-summary" class="sr-only"></p>
+          </div>
         </div>
 
         <p id="game-notice" class="game-notice" role="status" aria-live="polite"></p>
@@ -126,22 +128,22 @@
     <section id="screen-result" class="screen screen--result" aria-label="Game Result">
       <div class="orb-slot orb-slot--result" data-orb-slot="result"></div>
 
-      <div class="result-block">
-        <p id="result-prefix" class="result-prefix" aria-hidden="true"></p>
-        <h2 id="result-heading" class="screen-heading result-heading"></h2>
-        <div id="result-word-tiles" class="tile-row tile-row--result" aria-label="Revealed word" hidden></div>
-        <p id="result-detail" class="result-detail"></p>
-        <p id="result-skip-hint" class="result-skip-hint" hidden>click or press enter to continue</p>
+      <div id="result-block" class="result-block">
+        <p id="result-prefix" class="result-prefix result-row" aria-hidden="true"></p>
+        <h2 id="result-heading" class="screen-heading result-heading result-row"></h2>
+        <div id="result-word-tiles" class="tile-row tile-row--result result-row" aria-label="Revealed word"></div>
+        <p id="result-detail" class="result-detail result-row"></p>
+        <p id="result-skip-hint" class="result-skip-hint result-row">click or press enter to continue</p>
 
-        <div id="result-actions" class="result-actions">
-          <button id="btn-result-undo" class="btn" type="button" hidden>
-            <span class="key-hint">U</span> Undo last answer
+        <div id="result-actions" class="result-actions result-row" data-button-count="2">
+          <button id="btn-result-undo" class="btn result-btn result-btn--undo" type="button" tabindex="-1" aria-hidden="true" disabled>
+            <span class="key-hint">U</span> Undo
           </button>
-          <button id="btn-play-again" class="btn btn--accent" type="button">
+          <button id="btn-play-again" class="btn btn--accent result-btn" type="button" tabindex="-1" aria-hidden="true" disabled>
             <span class="key-hint">P</span> Play again
           </button>
-          <button id="btn-result-menu" class="btn btn--subtle" type="button">
-            <span class="key-hint">Esc</span> Main menu
+          <button id="btn-result-menu" class="btn btn--subtle result-btn" type="button" tabindex="-1" aria-hidden="true" disabled>
+            <span class="key-hint">Esc</span> Menu
           </button>
         </div>
       </div>
@@ -230,6 +232,10 @@
               <span class="rules-bullet" aria-hidden="true">&gt;</span>
               <span class="rules-item__text">I ask about spelling, so every word is a single word: letters only, with no spaces, hyphens or numbers. Multi-word names like "South Korea" or "Dragon Fruit" aren't in the game. Pick from the Dictionary and you're safe.</span>
             </li>
+            <li class="rules-item">
+              <span class="rules-bullet" aria-hidden="true">&gt;</span>
+              <span class="rules-item__text">Press H during a game to open the Helper, a spelling reference that lists facts about any word without reading or changing the game.</span>
+            </li>
           </ul>
         </div>
 
@@ -251,6 +257,10 @@
             <div class="rules-key-chip" role="listitem">
               <kbd class="rules-keycap">Esc</kbd>
               <span class="rules-key-label">back / menu</span>
+            </div>
+            <div class="rules-key-chip" role="listitem">
+              <kbd class="rules-keycap">H</kbd>
+              <span class="rules-key-label">helper</span>
             </div>
             <div class="rules-key-chip" role="listitem">
               <kbd class="rules-keycap">I</kbd>
@@ -287,6 +297,110 @@
       </div>
     </section>
   </main>
+
+  <!-- Fixed in-game Helper chip & translucent HUD drawer (always in DOM, visible on game screen only) -->
+  <div id="wordinfo-root" class="wordinfo-root" aria-hidden="true">
+    <div class="wordinfo-chip-wrap">
+      <button id="btn-wordinfo-chip" class="wordinfo-chip" type="button" tabindex="-1"
+              aria-expanded="false" aria-controls="wordinfo-panel"
+              aria-label="Helper (H)">
+        <span class="wordinfo-chip__key" aria-hidden="true">[H]</span>
+        <span class="wordinfo-chip__label">Helper</span>
+      </button>
+    </div>
+
+    <section id="wordinfo-panel" class="wordinfo-panel" role="region"
+             aria-labelledby="wordinfo-panel-heading" aria-hidden="true">
+      <div class="wordinfo-panel__header">
+        <h2 id="wordinfo-panel-heading" class="wordinfo-panel__heading">// HELPER</h2>
+        <button id="btn-wordinfo-close" class="wordinfo-icon-btn" type="button" tabindex="-1"
+                aria-label="Close Helper panel">&times;</button>
+      </div>
+
+      <div class="wordinfo-input-section">
+        <label class="sr-only" for="wordinfo-input">Word to inspect in Helper</label>
+        <div class="wordinfo-combobox-wrap">
+          <input id="wordinfo-input" class="wordinfo-input" type="text"
+                 role="combobox" aria-autocomplete="list"
+                 aria-expanded="false" aria-controls="wordinfo-listbox"
+                 aria-describedby="wordinfo-note"
+                 placeholder="type a word"
+                 autocomplete="off" spellcheck="false" tabindex="-1">
+          <ul id="wordinfo-listbox" class="wordinfo-listbox" role="listbox"
+              aria-label="Category word suggestions"></ul>
+        </div>
+      </div>
+
+      <div id="wordinfo-card-wrap" class="wordinfo-card-wrap is-empty">
+        <p id="wordinfo-placeholder" class="wordinfo-placeholder">type a word</p>
+        <dl id="wordinfo-card" class="wordinfo-card" aria-hidden="true">
+          <div class="wordinfo-row">
+            <dt class="wordinfo-dt">Length</dt>
+            <dd id="wi-val-length" class="wordinfo-dd"></dd>
+          </div>
+          <div class="wordinfo-row">
+            <dt class="wordinfo-dt">Starts with</dt>
+            <dd id="wi-val-starts" class="wordinfo-dd"></dd>
+          </div>
+          <div class="wordinfo-row">
+            <dt class="wordinfo-dt">Ends with</dt>
+            <dd id="wi-val-ends" class="wordinfo-dd"></dd>
+          </div>
+          <div class="wordinfo-row">
+            <dt class="wordinfo-dt">Starts with vowel</dt>
+            <dd id="wi-val-starts-vowel" class="wordinfo-dd"></dd>
+          </div>
+          <div class="wordinfo-row">
+            <dt class="wordinfo-dt">Ends with vowel</dt>
+            <dd id="wi-val-ends-vowel" class="wordinfo-dd"></dd>
+          </div>
+          <div class="wordinfo-row">
+            <dt class="wordinfo-dt">Vowels</dt>
+            <dd id="wi-val-vowels" class="wordinfo-dd"></dd>
+          </div>
+          <div class="wordinfo-row wordinfo-row--contains">
+            <dt class="wordinfo-dt">Contains</dt>
+            <dd id="wi-val-contains" class="wordinfo-dd wordinfo-dd--wrap"></dd>
+          </div>
+          <div class="wordinfo-row">
+            <dt class="wordinfo-dt">Double letters</dt>
+            <dd id="wi-val-double" class="wordinfo-dd"></dd>
+          </div>
+          <div class="wordinfo-row">
+            <dt class="wordinfo-dt">Repeated letter</dt>
+            <dd id="wi-val-repeat" class="wordinfo-dd"></dd>
+          </div>
+        </dl>
+      </div>
+
+      <p id="wordinfo-note" class="wordinfo-note" role="status" aria-live="polite"></p>
+
+      <div class="wordinfo-footer">
+        <button id="btn-helper-how" class="wordinfo-how-btn" type="button" tabindex="-1">[?] how it works</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- First-time Helper tutorial tooltip (always in DOM, anchored below Helper chip) -->
+  <div id="helper-tutorial-backdrop" class="helper-tutorial-backdrop" aria-hidden="true">
+    <div id="helper-tutorial-dialog" class="helper-tutorial-dialog"
+         role="dialog" aria-modal="false"
+         aria-labelledby="helper-tutorial-title"
+         aria-describedby="helper-tutorial-body">
+      <h2 id="helper-tutorial-title" class="helper-tutorial__title">// HELPER</h2>
+      <p id="helper-tutorial-body" class="helper-tutorial__body">
+        Type or pick any word to see spelling facts: length, first/last letter,
+        vowels, and letters used. Reference only — does not read or affect the game.
+      </p>
+      <p class="helper-tutorial__hint">[H] toggle &nbsp;&middot;&nbsp; [Esc] close</p>
+      <div class="helper-tutorial__actions">
+        <button id="btn-helper-tutorial-dismiss" class="btn btn--accent helper-tutorial__btn"
+                type="button" tabindex="-1">
+          <span class="key-hint">Enter</span> Got it
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- Dev preview panel (toggle with F2 or Ctrl+Shift+D; disabled in packaged builds) -->
   <aside id="debug-panel" class="debug-panel" aria-label="Dev Preview" hidden>
@@ -339,6 +453,17 @@
         <button id="debug-sample-step" class="debug-btn" type="button">Sample game</button>
         <button id="debug-sample-back" class="debug-btn" type="button" disabled>Back</button>
       </div>
+      <button id="debug-layout-check" class="debug-btn" type="button">Layout shift check</button>
+      <pre id="debug-layout-report" class="debug-layout-report" hidden></pre>
+    </div>
+
+    <div class="debug-panel__section">
+      <span class="debug-panel__label">Helper <span id="debug-wordinfo-status" class="debug-sample-status"></span></span>
+      <button id="debug-wordinfo-sample" class="debug-btn" type="button">Fill sample word</button>
+      <div class="debug-panel__grid">
+        <button id="debug-helper-show-tutorial" class="debug-btn" type="button">Show tutorial</button>
+        <button id="debug-helper-reset-tutorial" class="debug-btn" type="button">Reset tutorial</button>
+      </div>
     </div>
 
     <div class="debug-panel__section">
@@ -350,6 +475,7 @@
   <script src="voice.js"></script>
   <script src="audio.js"></script>
   <script src="orb.js"></script>
+  <script src="wordinfo.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
