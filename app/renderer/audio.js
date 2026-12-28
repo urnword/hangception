@@ -13,7 +13,7 @@
 
   const DEFAULT_VOLUME = 0.7;
   const AMBIENT_SYNTH_GAIN = 0.095;
-  const AMBIENT_FILE_GAIN = 0.12;
+  const AMBIENT_FILE_GAIN = 0.28;
 
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
 
