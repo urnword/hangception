@@ -183,7 +183,7 @@ void drawHangman(int stage) {
 // Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showHeader(string rightText) {
     printBorder();
-    printSplitRow("REVERSE HANGMAN", BOLD + CYAN, rightText, "");
+    printSplitRow("HANGCEPTION", BOLD + CYAN, rightText, "");
     printBorder();
 }
 
@@ -380,7 +380,7 @@ void showNotice(string title, string text) {
 // Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showGoodbye() {
     showHeader("");
-    printRow("  Thanks for playing Reverse Hangman. Bye!", BOLD + GREEN);
+    printRow("  Thanks for playing Hangception. Bye!", BOLD + GREEN);
     printBorder();
 }
 

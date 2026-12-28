@@ -17,7 +17,7 @@ const int SIM_RUNS = 5;   // --sim plays every word this many times (seeds base 
 // Print the command-line help.
 // Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void printHelp() {
-    cout << "Reverse Hangman - think of a word, the computer finds it.\n\n"
+    cout << "Hangception - think of a word, the computer finds it.\n\n"
          << "Usage: game [options]\n"
          << "  --json            JSON Lines protocol over stdin/stdout (for UI frontends)\n"
          << "  --data-dir <path> path to the data directory containing category word lists\n"
