@@ -14,8 +14,29 @@ const DATA_DIR = path.join(REPO_ROOT, 'data');
 const STAGE_DIR = path.join(APP_DIR, 'resources', 'engine');
 const STAGE_DATA_DIR = path.join(STAGE_DIR, 'data');
 
-const IS_WIN = process.platform === 'win32';
-const BIN_NAME = IS_WIN ? 'game.exe' : 'game';
+function parsePlatformArg(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '--platform' && i + 1 < argv.length) return argv[i + 1];
+    if (arg.startsWith('--platform=')) return arg.slice('--platform='.length);
+  }
+  return process.platform;
+}
+
+function normalizePlatform(input) {
+  const raw = String(input || process.platform).trim().toLowerCase();
+  if (raw === 'win' || raw === 'win32' || raw === 'windows') return 'win32';
+  if (raw === 'linux') return 'linux';
+  if (raw === 'mac' || raw === 'darwin' || raw === 'macos') return 'darwin';
+  console.error(`[stage-engine] ERROR: Unsupported platform "${input}".`);
+  process.exit(1);
+}
+
+const HOST_IS_WIN = process.platform === 'win32';
+const TARGET_PLATFORM = normalizePlatform(parsePlatformArg(process.argv.slice(2)));
+const TARGET_IS_WIN = TARGET_PLATFORM === 'win32';
+const IS_CROSS_WIN = TARGET_IS_WIN && !HOST_IS_WIN;
+const BIN_NAME = TARGET_IS_WIN ? 'game.exe' : 'game';
 const DEST_BIN = path.join(STAGE_DIR, BIN_NAME);
 
 const skipBuild = process.argv.includes('--skip-build');
@@ -24,7 +45,7 @@ function getCommandVersion(cmd) {
   const res = spawnSync(cmd, ['--version'], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
-    shell: IS_WIN,
+    shell: HOST_IS_WIN,
   });
   if (res.error || res.status !== 0) return null;
   const output = `${res.stdout || ''}\n${res.stderr || ''}`.trim();
@@ -86,13 +107,32 @@ function buildEngine() {
   const buildDir = path.join(REPO_ROOT, 'build-release');
   const attempts = [];
 
+  // Cross-compiling Windows binary from a non-Windows host (e.g. Linux with MinGW-w64)
+  if (IS_CROSS_WIN) {
+    const mingwCmd = 'x86_64-w64-mingw32-g++';
+    const mingwVersion = getCommandVersion(mingwCmd);
+    if (mingwVersion) {
+      attempts.push(`${mingwCmd} (${mingwVersion})`);
+      console.log(`[stage-engine] Found ${mingwVersion} (cross-compiling for win32)`);
+      const cppFiles = listCppSources();
+      const args = ['-std=c++11', '-O2', '-Wall', '-Wextra', '-static', ...cppFiles, '-o', DEST_BIN];
+      if (run(mingwCmd, args)) {
+        return { ok: true, compiler: mingwVersion, builtFrom: path.resolve(DEST_BIN) };
+      }
+      console.warn(`[stage-engine] ${mingwCmd} build did not succeed.`);
+    } else {
+      console.log(`[stage-engine] ${mingwCmd} not found on PATH.`);
+    }
+    return { ok: false, attempts };
+  }
+
   // Prefer CMake when available (works with MSVC static CRT on Windows or GCC/Clang on Linux)
   const cmakeVersion = getCommandVersion('cmake');
   if (cmakeVersion) {
     attempts.push(`cmake (${cmakeVersion})`);
     console.log(`[stage-engine] Found ${cmakeVersion}`);
     const cfgArgs = ['-S', REPO_ROOT, '-B', buildDir];
-    if (IS_WIN) {
+    if (TARGET_IS_WIN) {
       // Use static CRT (/MT) on MSVC so the bundled exe needs no VCRUNTIME redistributable
       cfgArgs.push(
         '-DCMAKE_POLICY_DEFAULT_CMP0091=NEW',
@@ -130,7 +170,7 @@ function buildEngine() {
     console.log(`[stage-engine] Found ${gppVersion}`);
     const cppFiles = listCppSources();
     const args = ['-std=c++11', '-O2', '-Wall', '-Wextra'];
-    if (IS_WIN) args.push('-static');
+    if (TARGET_IS_WIN) args.push('-static');
     args.push(...cppFiles, '-o', DEST_BIN);
     if (run('g++', args)) {
       return { ok: true, compiler: gppVersion, builtFrom: path.resolve(DEST_BIN) };
@@ -218,7 +258,7 @@ function main() {
     process.exit(1);
   }
 
-  if (!IS_WIN) {
+  if (!TARGET_IS_WIN) {
     fs.chmodSync(DEST_BIN, 0o755);
   }
 

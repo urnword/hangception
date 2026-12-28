@@ -1203,8 +1203,8 @@
       return;
     }
 
-    if (/^[1-9]$/.test(event.key)) {
-      const idx = Number(event.key) - 1;
+    if (/^[0-9]$/.test(event.key)) {
+      const idx = event.key === '0' ? 9 : Number(event.key) - 1;
       if (idx < categoryCards.length) {
         event.preventDefault();
         updateCategorySelection(idx);
@@ -2165,11 +2165,12 @@
       const topRow = document.createElement('div');
       topRow.className = 'category-card__top';
 
-      const keySpan = document.createElement('span');
-      keySpan.className = 'category-card__key';
-      keySpan.textContent = String(idx + 1);
-
-      topRow.appendChild(keySpan);
+      if (idx < 10) {
+        const keySpan = document.createElement('span');
+        keySpan.className = 'category-card__key';
+        keySpan.textContent = idx === 9 ? '0' : String(idx + 1);
+        topRow.appendChild(keySpan);
+      }
 
       const body = document.createElement('div');
       body.className = 'category-card__body';
