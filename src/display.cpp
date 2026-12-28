@@ -1,10 +1,12 @@
-// display.cpp  -- ONLY printing here. Never read input. Never decide game logic.
+// display.cpp  -- terminal rendering and screen layout functions.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 #include "display.h"
 #include "history.h"     // historyCount(), historyText(i), historyAnswer(i)
 #include "wordbank.h"    // getWordCount(), getName(i), getCategoryName(i), getAlphabeticalOrder()
 #include <iostream>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <csignal>
 
 #ifdef _WIN32
@@ -34,6 +36,7 @@ static const string CYAN   = "\033[36m";
 // ---------------------------------------------------------------- colors and setup
 
 // Windows 10+ consoles need "virtual terminal processing" switched on for ANSI colors.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static bool enableAnsiColors() {
 #ifdef _WIN32
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -46,12 +49,14 @@ static bool enableAnsiColors() {
 }
 
 // At program exit: never leave the terminal in a colored state.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static void resetAtExit() {
     if (colorOn) cout << RESET;
     cout << "\n" << flush;
 }
 
 // Ctrl+C: reset the colors, then stop.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static void onInterrupt(int) {
     if (colorOn) fputs("\033[0m", stdout);
     fputs("\n", stdout);
@@ -60,6 +65,7 @@ static void onInterrupt(int) {
 }
 
 // Turn colors on if wanted and possible. Returns true if colors are on.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 bool initDisplay(bool wantColor) {
     colorOn = (wantColor && enableAnsiColors()) ? 1 : 0;
     atexit(resetAtExit);
@@ -68,12 +74,14 @@ bool initDisplay(bool wantColor) {
 }
 
 // Wrap text in a color code (only when colors are on).
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static string paint(string text, string color) {
     if (!colorOn || color == "") return text;
     return color + text + RESET;
 }
 
 // Clear the screen: ANSI "clear + home", or enough blank lines to push old text away.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void clearScreen() {
     if (colorOn) cout << "\033[2J\033[H";
     else cout << string(30, '\n');
@@ -82,27 +90,32 @@ void clearScreen() {
 // ---------------------------------------------------------------- layout helpers
 
 // Cut or pad text with spaces to exactly 'width' characters.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static string fit(string text, int width) {
     if ((int)text.length() > width) return text.substr(0, width);
     return text + string(width - text.length(), ' ');
 }
 
 // Number as text.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static string num(int n) {
     return to_string(n);
 }
 
 // +----------...----------+  (78 characters)
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static void printBorder() {
     cout << "+" << string(INNER + 2, '-') << "+\n";
 }
 
 // | text in one color                                                        |
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static void printRow(string text, string color) {
     cout << "| " << paint(fit(text, INNER), color) << " |\n";
 }
 
 // | left text (color)                                         right text (color) |
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static void printSplitRow(string left, string leftColor, string right, string rightColor) {
     int gap = INNER - (int)right.length();
     cout << "| " << paint(fit(left, gap), leftColor) << paint(right, rightColor) << " |\n";
@@ -110,6 +123,7 @@ static void printSplitRow(string left, string leftColor, string right, string ri
 
 // Split text into lines of at most widths[k] characters, breaking at spaces.
 // Returns the number of lines (at most maxLines; the last line ends in "..." if cut).
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static int wrapText(string text, const int widths[], int maxLines, string lines[]) {
     int count = 0;
     while (text.length() > 0 && count < maxLines) {
@@ -130,6 +144,7 @@ static int wrapText(string text, const int widths[], int maxLines, string lines[
 }
 
 // Print a paragraph wrapped over full-width rows, indented by two spaces.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static void printParagraph(string text, string color) {
     int widths[8] = { INNER - 2, INNER - 2, INNER - 2, INNER - 2, INNER - 2, INNER - 2, INNER - 2, INNER - 2 };
     string lines[8];
@@ -140,6 +155,7 @@ static void printParagraph(string text, string color) {
 // ---------------------------------------------------------------- hangman
 
 // Fill rows[0..6] with the gallows picture for 'stage' (0 = empty, 9 = complete).
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static void buildHangman(int stage, string rows[7]) {
     for (int r = 0; r < 7; r++) rows[r] = "         ";
     if (stage >= 1) rows[6] = "=========";                       // ground
@@ -154,6 +170,7 @@ static void buildHangman(int stage, string rows[7]) {
 }
 
 // Print the hangman on its own (stage is clamped to 0..9).
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void drawHangman(int stage) {
     string rows[7];
     buildHangman(stage < 0 ? 0 : (stage > 9 ? 9 : stage), rows);
@@ -163,6 +180,7 @@ void drawHangman(int stage) {
 // ---------------------------------------------------------------- game screen sections
 
 // Title bar: name of the game on the left, rightText on the right.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showHeader(string rightText) {
     printBorder();
     printSplitRow("REVERSE HANGMAN", BOLD + CYAN, rightText, "");
@@ -170,6 +188,7 @@ void showHeader(string rightText) {
 }
 
 // "Attempt 4 of 9  [####.....]"
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static string attemptBar(int attempt) {
     int filled = attempt > MAX_ATTEMPTS ? MAX_ATTEMPTS : attempt;
     return "Attempt " + num(attempt) + " of " + num(MAX_ATTEMPTS) + "  [" +
@@ -177,6 +196,7 @@ static string attemptBar(int attempt) {
 }
 
 // Hangman on the left; attempts, word pattern and candidates on the right.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showBoard(int stage, int attempt, string pattern, int candidates, string possible) {
     string art[7], text[7];
     buildHangman(stage < 0 ? 0 : (stage > 9 ? 9 : stage), art);
@@ -195,6 +215,7 @@ void showBoard(int stage, int attempt, string pattern, int candidates, string po
 }
 
 // "History" and one line per finished turn: question (dim) and answer (green/red).
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showHistory() {
     printRow("History", BOLD);
     if (historyCount() == 0) printRow("  (nothing asked yet)", DIM);
@@ -208,11 +229,13 @@ void showHistory() {
 }
 
 // The keys the player can press during a turn.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 static void printAnswerKeys() {
     printRow("  [y] yes   [n] no   [u] undo   [q] quit to menu", "");
 }
 
 // The current question (yellow) + keys.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showQuestion(string text) {
     printRow("  " + text, BOLD + YELLOW);
     printAnswerKeys();
@@ -220,6 +243,7 @@ void showQuestion(string text) {
 }
 
 // The current guess (yellow) + keys.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showGuess(string name) {
     printRow("  Is it '" + name + "'?", BOLD + YELLOW);
     printAnswerKeys();
@@ -227,6 +251,7 @@ void showGuess(string name) {
 }
 
 // No word in the list fits every answer.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showContradiction() {
     printRow("  No word fits your answers.", BOLD + RED);
     printRow("  Did you answer something by mistake?", "");
@@ -235,14 +260,20 @@ void showContradiction() {
 }
 
 // "I got it in N attempts!" + the word.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showWin(int attemptsUsed, string word) {
-    string tries = attemptsUsed == 1 ? " attempt!" : " attempts!";
-    printRow("  I got it in " + num(attemptsUsed) + tries, BOLD + GREEN);
+    char line[80];
+    strncpy(line, "  I got it in ", sizeof(line) - 1);
+    line[sizeof(line) - 1] = '\0';
+    strncat(line, num(attemptsUsed).c_str(), sizeof(line) - strlen(line) - 1);
+    strncat(line, attemptsUsed == 1 ? " attempt!" : " attempts!", sizeof(line) - strlen(line) - 1);
+    printRow(line, BOLD + GREEN);
     printRow("  Your word was: " + word, GREEN);
     printBorder();
 }
 
 // "You beat me!" (the board above still lists the words that were left).
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showLoss() {
     printRow("  You beat me! I could not find your word in " + num(MAX_ATTEMPTS) + " attempts.",
              BOLD + RED);
@@ -250,6 +281,7 @@ void showLoss() {
 }
 
 // What to do after a game.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showEndChoices() {
     printRow("  1  Play again (same category)     2  Main menu", "");
     printBorder();
@@ -258,6 +290,7 @@ void showEndChoices() {
 // ---------------------------------------------------------------- whole screens
 
 // Main menu: hangman on the left, the choices on the right.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showMainMenu() {
     showHeader("Main menu");
     string art[7];
@@ -276,6 +309,7 @@ void showMainMenu() {
 }
 
 // List the categories, plus Back.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showCategoryMenu(string purpose) {
     showHeader(purpose);
     printRow("", "");
@@ -289,6 +323,7 @@ void showCategoryMenu(string purpose) {
 }
 
 // How to play.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showRules() {
     showHeader("Rules");
     printRow("HOW TO PLAY", BOLD);
@@ -311,6 +346,7 @@ void showRules() {
 }
 
 // One page (up to 40 words) of the dictionary, sorted A-Z, in 4 columns of 10.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showDictionaryPage(string categoryName, int page, int pageCount) {
     showHeader("Dictionary: " + categoryName);
     int order[MAX_WORDS];
@@ -331,6 +367,7 @@ void showDictionaryPage(string categoryName, int page, int pageCount) {
 }
 
 // A box with a title and a wrapped notice text (yellow).
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showNotice(string title, string text) {
     showHeader(title);
     printRow("", "");
@@ -340,6 +377,7 @@ void showNotice(string title, string text) {
 }
 
 // Shown when the player chooses Exit.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showGoodbye() {
     showHeader("");
     printRow("  Thanks for playing Reverse Hangman. Bye!", BOLD + GREEN);
@@ -349,16 +387,19 @@ void showGoodbye() {
 // ---------------------------------------------------------------- lines under the box
 
 // A notice line ("" = empty line, keeps the layout steady).
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showMessage(string msg) {
     cout << "  " << msg << "\n";
 }
 
 // A red line about bad input.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showError(string msg) {
     cout << "  " << paint(msg, RED) << "\n";
 }
 
 // The input prompt.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 void showPrompt() {
     cout << "  > " << flush;
 }

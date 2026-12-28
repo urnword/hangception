@@ -1,4 +1,5 @@
 // state.h  -- the shared game variables.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 #ifndef STATE_H
 #define STATE_H
 

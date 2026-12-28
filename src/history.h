@@ -1,4 +1,5 @@
 // history.h  (owner: Member 3, Person B) -- past questions + undo snapshots.
+// Author: TASNIM AHMED RASHA (B152610483)
 #ifndef HISTORY_H
 #define HISTORY_H
 

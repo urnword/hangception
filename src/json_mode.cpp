@@ -1,5 +1,6 @@
-// json_mode.cpp  -- JSON Lines protocol over stdin/stdout (see DESIGN.md section 3).
-// Calls the same shared game logic as the terminal mode (controller / wordbank / ai).
+// json_mode.cpp  -- JSON Lines protocol over stdin/stdout for the desktop UI.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
+// Uses the same game logic modules as the terminal interface (controller / wordbank / ai).
 #include "json_mode.h"
 #include "config.h"
 #include "state.h"
@@ -23,6 +24,7 @@ enum SessionPhase {
 };
 
 // Convert ASCII lowercase letters to uppercase (leaving non-letters untouched).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 string toUpperAscii(const string& s) {
     string out = s;
     for (size_t i = 0; i < out.length(); i++) {
@@ -34,6 +36,7 @@ string toUpperAscii(const string& s) {
 }
 
 // True if a line contains only ASCII whitespace.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 bool isWhitespaceOnly(const string& s) {
     for (size_t i = 0; i < s.length(); i++) {
         char c = s[i];
@@ -43,10 +46,12 @@ bool isWhitespaceOnly(const string& s) {
 }
 
 // Write one compact JSON object per line and flush immediately (required on Windows pipes).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void sendJson(const json& obj) {
     cout << obj.dump() << '\n' << flush;
 }
 
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void sendError(const string& message) {
     json msg;
     msg["type"] = "error";
@@ -56,6 +61,7 @@ void sendError(const string& message) {
 
 // Build the pattern value from the engine's existing buildWordPattern() output.
 // Returns null when the engine has not determined a uniform word length ("?" or "-").
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 json buildJsonPattern() {
     string raw = buildWordPattern(pool, poolSize);
     if (raw == "?" || raw == "-") return nullptr;
@@ -63,6 +69,7 @@ json buildJsonPattern() {
 }
 
 // Convert a positional mask ('A'-'Z' or '_') into a JSON array of letters / nulls.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 json maskToJsonArray(const string& mask) {
     json arr = json::array();
     for (size_t i = 0; i < mask.length(); i++) {
@@ -73,6 +80,7 @@ json maskToJsonArray(const string& mask) {
 }
 
 // Convert a string of uppercase letters into a JSON array of single-letter strings.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 json lettersToJsonArray(const string& letters) {
     json arr = json::array();
     for (size_t i = 0; i < letters.length(); i++) {
@@ -82,6 +90,7 @@ json lettersToJsonArray(const string& letters) {
 }
 
 // Build display-only hints from the surviving pool, or null if the pool is empty.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 json buildJsonHints() {
     PoolHints h = computePoolHints(pool, poolSize);
     if (!h.valid) return nullptr;
@@ -112,6 +121,7 @@ json buildJsonHints() {
     return hints;
 }
 
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void sendTurn() {
     json msg;
     msg["type"] = "turn";
@@ -131,6 +141,7 @@ void sendTurn() {
     sendJson(msg);
 }
 
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void sendCategories() {
     json items = json::array();
     int count = getCategoryCount();
@@ -146,6 +157,7 @@ void sendCategories() {
     sendJson(msg);
 }
 
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void sendWords(int cat) {
     string names[MAX_WORDS];
     int count = readCategoryWords(cat, names);
@@ -165,6 +177,7 @@ void sendWords(int cat) {
 
 } // namespace
 
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 int runJsonMode() {
     SessionPhase phase = PHASE_IDLE;
     string line;

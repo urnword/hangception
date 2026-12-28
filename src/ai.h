@@ -1,7 +1,6 @@
-// ai.h  -- the AI is a BLACK BOX. The rest of the game only uses the functions below.
-// The AI never reads input and never prints.
-// Algorithm: a port of docs/reference/main.py (question scoring =
-// Split_Quality x Tier_Separation x Cooldown x Urgency, 4 phases, snipe, free-roll gamble).
+// ai.h  -- AI move selection and question scoring interface.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
+// Question score = Split_Quality x Tier_Separation x Cooldown x Urgency.
 #ifndef AI_H
 #define AI_H
 

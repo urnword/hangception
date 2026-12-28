@@ -1,4 +1,5 @@
-// config.h  -- shared constants. Everyone includes this.
+// config.h  -- shared game constants.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 #ifndef CONFIG_H
 #define CONFIG_H
 

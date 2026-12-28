@@ -1,4 +1,5 @@
 // wordbank.cpp  -- categories, word loading, and word facts.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 #include "wordbank.h"
 #include <fstream>
 
@@ -33,17 +34,20 @@ static bool loadWordFileInto(string path, string outNames[], int outTiers[],
                              int& outCount, string& outWarning);
 
 // How many categories exist.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 int getCategoryCount() {
     return CATEGORY_COUNT;
 }
 
 // Display name of a category, "" if out of range.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 string getCategoryName(int category) {
     if (category < 0 || category >= CATEGORY_COUNT) return "";
     return categoryTable[category][0];
 }
 
 // Find a category by name, ignoring case. -1 if unknown.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 int findCategory(string name) {
     name = cleanWord(name);
     for (int i = 0; i < CATEGORY_COUNT; i++) {
@@ -53,6 +57,7 @@ int findCategory(string name) {
 }
 
 // Keep the folder part of argv[0] ("C:\games\game.exe" -> "C:\games\").
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 void setProgramPath(string argv0) {
     size_t slash = argv0.find_last_of("/\\");
     if (slash == string::npos) programDir = "";
@@ -60,6 +65,7 @@ void setProgramPath(string argv0) {
 }
 
 // Override the data folder path (--data-dir). Empty string restores the default search.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 void setDataDir(string path) {
     if (path.length() == 0) {
         dataDir = "";
@@ -71,12 +77,14 @@ void setDataDir(string path) {
 }
 
 // Problems from the last loadCategory / loadWordFile call ("" = none).
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 string getLoadWarning() {
     return loadWarning;
 }
 
 // Try --data-dir if set; otherwise exe folder, then ./data, then ../data.
 // Fall back to the built-in list.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 bool loadCategory(int category) {
     if (category < 0 || category >= CATEGORY_COUNT) return false;
     string file = categoryTable[category][1];
@@ -99,6 +107,7 @@ bool loadCategory(int category) {
 
 // Copy the words loadCategory(category) would load into outNames[0..count-1] without
 // modifying global word state. Returns the number of words copied.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 int readCategoryWords(int category, string outNames[]) {
     if (category < 0 || category >= CATEGORY_COUNT) return 0;
     string file = categoryTable[category][1];
@@ -125,6 +134,7 @@ int readCategoryWords(int category, string outNames[]) {
 }
 
 // Count how many words loadCategory(category) would load, without modifying global word state.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 int countCategoryWords(int category) {
     string names[MAX_WORDS];
     return readCategoryWords(category, names);
@@ -133,6 +143,7 @@ int countCategoryWords(int category) {
 // ---------------------------------------------------------------- loading
 
 // Built-in fallback data. Keep this ORDER (earlier = more popular inside each tier).
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 void loadDefaultWords() {
     string names[20] = {
         "apple", "banana", "orange", "strawberry", "grape", "mango", "watermelon", "pineapple",
@@ -149,6 +160,7 @@ void loadDefaultWords() {
 }
 
 // Turn a number into text without needing C++ streams.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 static string numberText(int n) {
     if (n == 0) return "0";
     string s = "";
@@ -160,11 +172,13 @@ static string numberText(int n) {
 }
 
 // True if the line has nothing but spaces, tabs or '\r'.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 static bool isBlankLine(string line) {
     return cleanWord(line) == "";
 }
 
 // True if 'name' is already one of list[0 .. count-1].
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 static bool isDuplicateIn(string name, string list[], int count) {
     for (int i = 0; i < count; i++) {
         if (list[i] == name) return true;
@@ -173,6 +187,7 @@ static bool isDuplicateIn(string name, string list[], int count) {
 }
 
 // Read "name,tier" lines into caller-provided buffers. True if any valid word loaded.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 static bool loadWordFileInto(string path, string outNames[], int outTiers[],
                              int& outCount, string& outWarning) {
     ifstream file(path.c_str());
@@ -208,11 +223,13 @@ static bool loadWordFileInto(string path, string outNames[], int outTiers[],
 }
 
 // Read "name,tier" lines. Skips bad lines and stops at MAX_WORDS. True if any word loaded.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 bool loadWordFile(string path) {
     return loadWordFileInto(path, wordNames, wordTiers, wordCount, loadWarning);
 }
 
 // "apple,1" -> "apple". If there is no comma, return the whole line.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 string getNameFromLine(string line) {
     size_t comma = line.find(',');
     if (comma == string::npos) return line;
@@ -220,6 +237,7 @@ string getNameFromLine(string line) {
 }
 
 // "apple,1" -> 1. Returns 0 if the comma or tier is missing, or the tier is not 1, 2 or 3.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 int getTierFromLine(string line) {
     size_t comma = line.find(',');
     if (comma == string::npos) return 0;
@@ -231,11 +249,13 @@ int getTierFromLine(string line) {
 }
 
 // True for space, tab, carriage return and newline.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 static bool isSpaceChar(char c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
 // Remove spaces/tabs/'\r' at both ends and make A-Z lowercase.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 string cleanWord(string s) {
     int start = 0;
     int end = (int)s.length() - 1;
@@ -251,6 +271,7 @@ string cleanWord(string s) {
 }
 
 // False if empty or if anything is not a lowercase letter a-z.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 bool isValidWord(string name) {
     if (name.length() == 0) return false;
     for (int i = 0; i < (int)name.length(); i++) {
@@ -260,6 +281,7 @@ bool isValidWord(string name) {
 }
 
 // True if 'name' is already one of wordNames[0 .. wordCount-1].
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 bool isDuplicate(string name) {
     for (int i = 0; i < wordCount; i++) {
         if (wordNames[i] == name) return true;
@@ -270,11 +292,13 @@ bool isDuplicate(string name) {
 // ---------------------------------------------------------------- word facts
 
 // True for a, e, i, o, u (lowercase). NOT y.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 bool isVowel(char c) {
     return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
 }
 
 // Count the vowels. apple -> 2, cherry -> 1.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 int countVowels(string s) {
     int count = 0;
     for (int i = 0; i < (int)s.length(); i++) {
@@ -284,6 +308,7 @@ int countVowels(string s) {
 }
 
 // True if the same letter appears twice IN A ROW. apple -> true (pp).
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 bool hasDoubleLetters(string s) {
     for (int i = 0; i + 1 < (int)s.length(); i++) {
         if (s[i] == s[i + 1]) return true;
@@ -292,6 +317,7 @@ bool hasDoubleLetters(string s) {
 }
 
 // True if ANY letter appears 2+ times anywhere. banana -> true, lemon -> false.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 bool hasRepeatingLetters(string s) {
     int seen[26] = { 0 };
     for (int i = 0; i < (int)s.length(); i++) {
@@ -306,17 +332,20 @@ bool hasRepeatingLetters(string s) {
 // ---------------------------------------------------------------- dictionary and screen support
 
 // Number of loaded words.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 int getWordCount() {
     return wordCount;
 }
 
 // Name of word 'index', "" if out of range.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 string getName(int index) {
     if (index < 0 || index >= wordCount) return "";
     return wordNames[index];
 }
 
 // Fill order[0 .. wordCount-1] with word indexes sorted a..z (insertion sort).
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 void getAlphabeticalOrder(int order[]) {
     for (int i = 0; i < wordCount; i++) {
         int current = i;
@@ -330,6 +359,7 @@ void getAlphabeticalOrder(int order[]) {
 }
 
 // The letter every pool word has at 'pos', or '_' if they disagree.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 static char sharedLetterAt(int pool[], int poolSize, int pos) {
     char letter = wordNames[pool[0]][pos];
     for (int i = 1; i < poolSize; i++) {
@@ -339,6 +369,7 @@ static char sharedLetterAt(int pool[], int poolSize, int pos) {
 }
 
 // "k _ n _ _" when every survivor has the same length, otherwise "?".
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 string buildWordPattern(int pool[], int poolSize) {
     if (poolSize == 0) return "-";
     int length = (int)wordNames[pool[0]].length();
@@ -353,7 +384,8 @@ string buildWordPattern(int pool[], int poolSize) {
     return pattern;
 }
 
-// Display-only hints computed from the surviving pool (no printing).
+// Compute summary hints from the surviving word pool.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 PoolHints computePoolHints(int pool[], int poolSize) {
     PoolHints h;
     h.valid = false;
@@ -423,9 +455,10 @@ PoolHints computePoolHints(int pool[], int poolSize) {
     return h;
 }
 
-// Display-only positional lean across the surviving pool (no printing).
+// Compute positional letter frequency leans across the surviving word pool.
 // Returns maxLength entries: most frequent letter at position i if its share of
 // TOTAL surviving words is >= LEAN_MIN_SHARE, strictly ahead of second place, and < 1.0.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 std::vector<LeanEntry> computePoolLean(int pool[], int poolSize) {
     std::vector<LeanEntry> result;
     if (poolSize <= 0) return result;
@@ -483,6 +516,7 @@ std::vector<LeanEntry> computePoolLean(int pool[], int poolSize) {
 }
 
 // Pool words joined with ", " in their current order.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
 string joinNames(int pool[], int poolSize) {
     string text = "";
     for (int i = 0; i < poolSize; i++) {

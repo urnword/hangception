@@ -1,5 +1,5 @@
-// controller.cpp  -- the program flow: menus, games, turns, undo.
-// Rule: NEVER cout/cin here. Display functions show things, Input functions read things.
+// controller.cpp  -- program flow: menus, games, turns, and undo.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 #include "controller.h"
 #include "state.h"
 #include "ai.h"
@@ -13,6 +13,7 @@ static string turnNotice = "";   // shown once on the next turn screen (e.g. aft
 // ---------------------------------------------------------------- menus
 
 // Main menu loop: 1 Play, 2 Dictionary, 3 Rules, 4 Exit.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void runProgram() {
     string error = "";
     while (true) {
@@ -22,25 +23,32 @@ void runProgram() {
         showPrompt();
         int choice = readMenuChoice(1, 4);
         error = "";
-        if (choice == 1 || choice == 2) {
-            int cat = chooseCategory(choice == 1 ? "Play" : "Dictionary");
-            if (cat < 0) continue;
-            prepareCategory(cat);
-            if (choice == 1) playCategory();
-            else browseDictionary();
-        } else if (choice == 3) {
-            showRulesScreen();
-        } else if (choice == 4) {
-            clearScreen();
-            showGoodbye();
-            return;
-        } else {
-            error = "Please type a number from 1 to 4.";
+        switch (choice) {
+            case 1:
+            case 2: {
+                int cat = chooseCategory(choice == 1 ? "Play" : "Dictionary");
+                if (cat < 0) continue;
+                prepareCategory(cat);
+                if (choice == 1) playCategory();
+                else browseDictionary();
+                break;
+            }
+            case 3:
+                showRulesScreen();
+                break;
+            case 4:
+                clearScreen();
+                showGoodbye();
+                return;
+            default:
+                error = "Please type a number from 1 to 4.";
+                break;
         }
     }
 }
 
 // Ask for a category. Returns its index, or -1 for Back.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 int chooseCategory(string purpose) {
     int count = getCategoryCount();
     string error = "";
@@ -57,6 +65,7 @@ int chooseCategory(string purpose) {
 }
 
 // Load the category's words and give them to the AI (no UI).
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 bool startCategory(int cat) {
     category = cat;
     bool ok = loadCategory(cat);
@@ -65,6 +74,7 @@ bool startCategory(int cat) {
 }
 
 // Load the category's words (showing any warning) and give them to the AI.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void prepareCategory(int cat) {
     startCategory(cat);
     if (getLoadWarning() != "") {
@@ -77,17 +87,20 @@ void prepareCategory(int cat) {
 }
 
 // Keep playing games in the current category until the player picks Menu.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void playCategory() {
-    while (true) {
+    int endChoice = 0;
+    do {
         int result = playGame();
         if (result == QUIT) return;
-        if (askEndChoice(result) != 1) return;
-    }
+        endChoice = askEndChoice(result);
+    } while (endChoice == 1);
 }
 
 // ---------------------------------------------------------------- one game
 
 // Pool = every word, attempt = 1, fresh AI memory and history.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void initGame() {
     poolSize = getWordCount();
     for (int i = 0; i < poolSize; i++) pool[i] = i;
@@ -98,12 +111,14 @@ void initGame() {
 }
 
 // Compute the AI's move for the current turn and save an undo snapshot.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void prepareTurn() {
     aiNextMove(pool, poolSize, attempt);
     saveSnapshot();
 }
 
 // One full game. Returns WON, LOST or QUIT.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 int playGame() {
     initGame();
     while (!isOutOfAttempts()) {
@@ -116,6 +131,7 @@ int playGame() {
 }
 
 // Draw the whole game screen for the current turn.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 static void drawTurnScreen(string error) {
     clearScreen();
     showHeader("Category: " + getCategoryName(category));
@@ -130,6 +146,7 @@ static void drawTurnScreen(string error) {
 }
 
 // Show the AI's move and read the answer until it is valid.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 int playTurn() {
     string error = "";
     while (true) {
@@ -150,6 +167,7 @@ int playTurn() {
 }
 
 // Apply a yes/no answer without UI: returns WON, NO_WORD_FITS, LOST, or CONTINUE.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 int submitAnswer(bool yes) {
     string line = aiIsGuess ? "Is it '" + aiText + "'?" : aiText;
     addHistory(line, yes);
@@ -164,6 +182,7 @@ int submitAnswer(bool yes) {
 }
 
 // Use a yes/no answer: win, or shrink the pool and remember the turn.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 int applyAnswer(bool yes) {
     int result = submitAnswer(yes);
     if (result == NO_WORD_FITS) return handleContradiction() ? UNDONE : QUIT;
@@ -171,6 +190,7 @@ int applyAnswer(bool yes) {
 }
 
 // Keep only the words that give the same answer as the player. Done in place.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void filterPool(bool answer) {
     int newSize = 0;
     for (int i = 0; i < poolSize; i++) {
@@ -183,6 +203,7 @@ void filterPool(bool answer) {
 }
 
 // Keep every word except wordIndex.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void removeFromPool(int wordIndex) {
     int newSize = 0;
     for (int i = 0; i < poolSize; i++) {
@@ -195,16 +216,19 @@ void removeFromPool(int wordIndex) {
 }
 
 // True if no word is left.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 bool isPoolEmpty() {
     return poolSize == 0;
 }
 
 // True once every attempt has been used.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 bool isOutOfAttempts() {
     return attempt > MAX_ATTEMPTS;
 }
 
 // Attempts the AI still has, counting the current one.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 int attemptsLeft() {
     return MAX_ATTEMPTS - attempt + 1;
 }
@@ -212,12 +236,14 @@ int attemptsLeft() {
 // ---------------------------------------------------------------- undo
 
 // Restore pool and history after a contradiction on the current turn (no UI).
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void undoContradiction() {
     restoreSnapshot(attempt);
     removeLastHistory();
 }
 
 // The answer just given left no word. Undo it (true) or quit to the menu (false).
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 bool handleContradiction() {
     string error = "";
     while (true) {
@@ -240,6 +266,7 @@ bool handleContradiction() {
 }
 
 // Take back the PREVIOUS turn: pool, history and the AI's memory go back one step.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void applyUndo() {
     attempt--;
     restoreSnapshot(attempt);
@@ -251,6 +278,7 @@ void applyUndo() {
 // ---------------------------------------------------------------- end of game
 
 // Win or loss screen. Returns 1 (play again) or 2 (main menu).
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 int askEndChoice(int result) {
     string error = "";
     while (true) {
@@ -278,6 +306,7 @@ int askEndChoice(int result) {
 // ---------------------------------------------------------------- dictionary and rules
 
 // Show the current category's words, 40 per page. Enter = next page, b = back.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void browseDictionary() {
     int pageCount = (getWordCount() + 39) / 40;
     for (int page = 0; page < pageCount; page++) {
@@ -292,6 +321,7 @@ void browseDictionary() {
 }
 
 // Rules screen.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 void showRulesScreen() {
     clearScreen();
     showRules();

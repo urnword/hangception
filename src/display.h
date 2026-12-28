@@ -1,4 +1,5 @@
-// display.h  -- display functions ONLY PRINT. They never read input and never decide game logic.
+// display.h  -- terminal rendering and screen layout functions.
+// Author: MUHAMMAD AIMAN DANIAL BIN MANTASAN (B152610361)
 // Every screen is a box 78 columns wide (74 columns of content) and at most 30 rows tall.
 // A screen is built from sections: showHeader() first, then any of the other show* sections.
 #ifndef DISPLAY_H

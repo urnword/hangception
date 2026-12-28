@@ -1,4 +1,5 @@
-// input.h  -- everything the player TYPES. Only reads (getline only, never cin >>).
+// input.h  -- player input reading and validation.
+// Author: TASNIM AHMED RASHA (B152610483)
 #ifndef INPUT_H
 #define INPUT_H
 

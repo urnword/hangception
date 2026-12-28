@@ -1,6 +1,6 @@
-// wordbank.h  -- the game's dictionary: categories, words, tiers, and facts about each word.
-// INDEX CONTRACT: a word is identified by its position (0 .. wordCount-1).
-// Never re-sort the arrays. The order in the data file is the popularity order.
+// wordbank.h  -- category word lists, file loading, and word analysis helpers.
+// Author: MUHAMMAD AQIL HAZIM BIN CHE NORDIN (B152610285)
+// Words are referenced by their array index (0 .. wordCount-1) in file popularity order.
 #ifndef WORDBANK_H
 #define WORDBANK_H
 

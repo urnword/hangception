@@ -1,4 +1,5 @@
 // state.cpp  -- the shared game variables live here.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 #include "state.h"
 
 int pool[MAX_WORDS];

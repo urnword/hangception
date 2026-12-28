@@ -1,5 +1,5 @@
-// controller.h  -- runs the program: menus, one game, turns, undo.
-// Rule: the controller NEVER uses cout/cin. It calls Display and Input functions.
+// controller.h  -- game flow: menus, games, turns, and undo.
+// Author: NURUL ADJEERAH BINTI MOHD ZAWAWI (B152610315)
 #ifndef CONTROLLER_H
 #define CONTROLLER_H
 

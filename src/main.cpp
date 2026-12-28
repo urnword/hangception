@@ -1,4 +1,5 @@
 // main.cpp  -- start-up only: command-line flags, then the menu (or the --sim report).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 #include <iostream>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,7 @@ using namespace std;
 const int SIM_RUNS = 5;   // --sim plays every word this many times (seeds base .. base+4)
 
 // Print the command-line help.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void printHelp() {
     cout << "Reverse Hangman - think of a word, the computer finds it.\n\n"
          << "Usage: game [options]\n"
@@ -30,6 +32,7 @@ static void printHelp() {
 }
 
 // "8.25" style number with 2 decimals.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static string twoDecimals(double value) {
     char text[32];
     snprintf(text, sizeof(text), "%.2f", value);
@@ -37,12 +40,14 @@ static string twoDecimals(double value) {
 }
 
 // Add spaces until the text is 'width' characters long.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static string padRight(string text, int width) {
     while ((int)text.length() < width) text += ' ';
     return text;
 }
 
 // Print the attempts distribution (1..MAX, then lost games).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void printDistribution(int counts[], int lost) {
     cout << "Distribution:";
     for (int a = 1; a <= MAX_ATTEMPTS; a++) cout << "  " << a << ":" << counts[a];
@@ -50,6 +55,7 @@ static void printDistribution(int counts[], int lost) {
 }
 
 // Print the 10 words with the highest average attempts (a loss counts as MAX_ATTEMPTS + 1).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void printHardest(int totals[], int losses[]) {
     bool used[MAX_WORDS] = { false };
     cout << "Hardest words (average attempts, a loss counts as " << MAX_ATTEMPTS + 1 << "):\n";
@@ -66,6 +72,7 @@ static void printHardest(int totals[], int losses[]) {
 }
 
 // --sim: the AI plays every word SIM_RUNS times with seeds base .. base+SIM_RUNS-1.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static int runSimulation(string name, unsigned int baseSeed) {
     int cat = findCategory(name);
     if (cat < 0) { cout << "Unknown category: " << name << "\n"; return 1; }
@@ -99,6 +106,7 @@ static int runSimulation(string name, unsigned int baseSeed) {
 }
 
 // Parse a non-negative integer seed from text. False if empty or not digits.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static bool parseSeed(string text, unsigned int& out) {
     if (text.length() == 0 || text.length() > 10) return false;
     for (int i = 0; i < (int)text.length(); i++) {
@@ -110,12 +118,14 @@ static bool parseSeed(string text, unsigned int& out) {
 }
 
 // True if the NO_COLOR environment variable is set to something.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static bool noColorEnv() {
     const char* value = getenv("NO_COLOR");
     return value != 0 && value[0] != '\0';
 }
 
 // Read the flags, then start the simulation or the game.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 int main(int argc, char* argv[]) {
     if (argc > 0) setProgramPath(argv[0]);
     bool color = !noColorEnv();

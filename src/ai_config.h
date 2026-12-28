@@ -1,4 +1,5 @@
 // ai_config.h  -- compile-time AI feature flags.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 //
 // Controls whether the AI may ask the wide-range first-letter question
 // (e.g. "Does your word start with E-P (E,F,G,H,I,J,K,L,M,N,O,P)?")

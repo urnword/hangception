@@ -1,10 +1,7 @@
-// ai.cpp  -- the AI: a C++ port of docs/reference/main.py (the source of truth).
+// ai.cpp  -- AI move selection, question generation, and scoring.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 // Every turn it either guesses a word or asks the best-scoring yes/no question.
-// Score of a question = Split_Quality x Tier_Separation x Cooldown x Urgency.
-// Deltas from the Python: MAX_ATTEMPTS comes from config.h, the crunch window follows it,
-// ties are broken with std::mt19937 (rng() % n), the bucket history supports undo, and two
-// VARIETY settings (VARIETY_BAND, WIDE_GROUP_MAX) make games differ from round to round.
-// Set them to 0.0 and 5 to get the exact Python behaviour back.
+// Question score = Split_Quality x Tier_Separation x Cooldown x Urgency.
 #include "ai.h"
 #include "ai_config.h"
 #include "wordbank.h"
@@ -20,15 +17,13 @@ string aiReason     = "";
 
 static const double EPS = 1e-9;
 
-// VARIETY (delta from the Python): pick at random among every question that scores within
-// this fraction of the best score, not only exact ties. 0.0 = exact Python behaviour.
+// Pick randomly among questions scoring within this fraction of the top score (0.0 = exact ties only).
 static const double VARIETY_BAND = 0.20;
 
-// VARIETY (delta from the Python): with 25+ survivors, first-letter groups may be this wide.
-// 5 = exact Python behaviour.
+// Maximum width of first-letter groups when 25+ candidates remain.
 static const int WIDE_GROUP_MAX = 13;
 
-// Question buckets (NO_BUCKET marks a guess turn in the history, like None in the Python).
+// Question buckets (NO_BUCKET marks a guess turn in the bucket history).
 static const int NO_BUCKET  = -1;
 static const int LENGTH     = 0;
 static const int VOWEL      = 1;
@@ -89,6 +84,7 @@ static bool turnHasDraw[MAX_ATTEMPTS + 2];
 // ---------------------------------------------------------------- setup
 
 // Build one Word with its fingerprint.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static Word makeWord(string name, int tier, int rank) {
     Word w;
     w.name        = name;
@@ -105,17 +101,20 @@ static Word makeWord(string name, int tier, int rank) {
 }
 
 // Copy the word bank into the AI's own fingerprint table.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void aiInit(string names[], int tiers[], int count) {
     wordTotal = count;
     for (int i = 0; i < count; i++) words[i] = makeWord(names[i], tiers[i], i);
 }
 
 // Restart the random generator with a fixed seed (for --seed and --sim).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void aiSeed(unsigned int seed) {
     rng.seed(seed);
 }
 
 // Forget the previous game: history and stored random draws.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void aiStartGame() {
     historySize = 0;
     for (int i = 0; i < MAX_ATTEMPTS + 2; i++) turnHasDraw[i] = false;
@@ -124,6 +123,7 @@ void aiStartGame() {
 // ---------------------------------------------------------------- questions
 
 // Does word w answer YES to question q?
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static bool evaluate(const Question& q, const Word& w) {
     switch (q.kind) {
         case LEN_GE:       return w.length >= q.number;
@@ -140,11 +140,13 @@ static bool evaluate(const Question& q, const Word& w) {
 }
 
 // One uppercase letter as a string.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static string upper(char c) {
     return string(1, (char)(c - 'a' + 'A'));
 }
 
 // "abc" -> "A, B, or C"   "ab" -> "A or B"   "a" -> "A"
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static string lettersPhrase(string letters) {
     int n = (int)letters.length();
     if (n == 1) return upper(letters[0]);
@@ -155,6 +157,7 @@ static string lettersPhrase(string letters) {
 }
 
 // "L,M,N,O,P,Q,R,S" -- every uppercase letter from first to last, separated by commas.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static string rangeLettersList(char first, char last) {
     string list = "";
     for (char c = first; c <= last; c++) {
@@ -166,6 +169,7 @@ static string rangeLettersList(char first, char last) {
 
 // Question text for a first-letter group: "A, B, or C?" for small groups,
 // "L-S (L,M,N,O,P,Q,R,S)?" for wide ranges so the player never has to count the alphabet.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static string startsWithText(string group) {
     if (group.length() <= 5) return "Does your word start with " + lettersPhrase(group) + "?";
     char first = group[0];
@@ -175,6 +179,7 @@ static string startsWithText(string group) {
 }
 
 // Every letter from 'first' to 'last' ("a".."d" -> "abcd"), matching "from A to D?".
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static string letterSpan(char first, char last) {
     string span = "";
     for (char c = first; c <= last; c++) span += c;
@@ -182,6 +187,7 @@ static string letterSpan(char first, char last) {
 }
 
 // Append one question to the list (silently ignored if the list is full).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void addQuestion(int bucket, int kind, int number, string letters, string text) {
     if (questionCount >= MAX_QUESTIONS) return;
     Question q;
@@ -195,6 +201,7 @@ static void addQuestion(int bucket, int kind, int number, string letters, string
 }
 
 // Sorted list of the distinct values in values[0..n-1]. Returns how many.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static int sortedUnique(int values[], int n, int out[]) {
     int count = 0;
     for (int i = 0; i < n; i++) {
@@ -210,6 +217,7 @@ static int sortedUnique(int values[], int n, int out[]) {
 }
 
 // LENGTH bucket: "N or more letters?" (above the shortest) and "exactly N letters?".
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void addLengthQuestions(int pool[], int n) {
     int values[MAX_WORDS], lens[MAX_WORDS];
     for (int i = 0; i < n; i++) values[i] = words[pool[i]].length;
@@ -223,6 +231,7 @@ static void addLengthQuestions(int pool[], int n) {
 }
 
 // VOWEL bucket: starts/ends with a vowel, "at least N vowels?".
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void addVowelQuestions(int pool[], int n) {
     addQuestion(VOWEL, STARTS_VOWEL, 0, "", "Does your word start with a vowel?");
     addQuestion(VOWEL, ENDS_VOWEL, 0, "", "Does your word end with a vowel?");
@@ -235,6 +244,7 @@ static void addVowelQuestions(int pool[], int n) {
 }
 
 // LETTER bucket: double letters, repeated letters, and "contains X?" for letters in the pool.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void addLetterQuestions(int pool[], int n) {
     addQuestion(LETTER, DOUBLE, 0, "",
                 "Does it contain back-to-back double letters (like 'pp' or 'rr')?");
@@ -252,9 +262,9 @@ static void addLetterQuestions(int pool[], int n) {
     }
 }
 
-// POSITIONAL bucket: the snipe letter, or groups of neighbouring LIVE initials.
-// Groups are 2..5 letters like the Python; with a big pool (25+ words) groups of up to
-// WIDE_GROUP_MAX letters are allowed too (delta: more good opening questions = more variety).
+// POSITIONAL bucket: the snipe letter, or groups of neighbouring active initials (2..5 letters,
+// or up to WIDE_GROUP_MAX when 25+ candidates remain and wide-range questions are enabled).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void addPositionalQuestions(int pool[], int n, char snipe) {
     if (snipe != 0) {
         addQuestion(POSITIONAL, INITIAL_IN, 0, string(1, snipe),
@@ -288,7 +298,8 @@ static void addPositionalQuestions(int pool[], int n, char snipe) {
     }
 }
 
-// Every valid question for the surviving pool, in the same order as the Python.
+// Generate all valid candidate questions for the surviving pool.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void generateQuestions(int pool[], int n, bool allowLetter, char snipe) {
     questionCount = 0;
     addLengthQuestions(pool, n);
@@ -300,6 +311,7 @@ static void generateQuestions(int pool[], int n, bool allowLetter, char snipe) {
 // ---------------------------------------------------------------- scoring
 
 // How evenly a question splits the pool (0 = useless).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static double splitQuality(int yes, int no) {
     double p = (yes < no ? yes : no) / (double)(yes + no);
     if (p >= 0.45 - EPS) return 1.00;
@@ -310,6 +322,7 @@ static double splitQuality(int yes, int no) {
 }
 
 // Reward questions that split the Tier-1 (most picked) words across both answers.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static double tierSeparation(int t1Yes, int t1No) {
     int total = t1Yes + t1No;
     if (total < 2) return 1.00;
@@ -320,6 +333,7 @@ static double tierSeparation(int t1Yes, int t1No) {
 }
 
 // Penalise asking from the same bucket as the last turn (or the one before).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static double cooldownMultiplier(int bucket) {
     if (historySize >= 1 && bucketHistory[historySize - 1] == bucket) return 0.25;
     if (historySize >= 2 && bucketHistory[historySize - 2] == bucket) return 0.70;
@@ -327,6 +341,7 @@ static double cooldownMultiplier(int bucket) {
 }
 
 // Crunch time (attempts MAX-2 .. MAX-1, 4+ survivors) softens the 0.25 penalty to 0.85.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static double urgencyFactor(int bucket, int attempt, int n) {
     bool crunch = attempt >= MAX_ATTEMPTS - 2 && attempt <= MAX_ATTEMPTS - 1 && n >= 4;
     if (crunch && historySize >= 1 && bucketHistory[historySize - 1] == bucket) return 0.85 / 0.25;
@@ -334,6 +349,7 @@ static double urgencyFactor(int bucket, int attempt, int n) {
 }
 
 // Score one question; also returns its yes/no split. 0 = not usable.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static double scoreQuestion(const Question& q, int pool[], int n, int attempt, int& yes, int& no) {
     int t1Yes = 0, t1No = 0;
     yes = 0;
@@ -363,6 +379,7 @@ static const char* phaseOf(int n) {
 }
 
 // Single-Initial Snipe: with 4-12 survivors, an initial holding 30%-55% of them. 0 = none.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static char findSnipeLetter(int pool[], int n) {
     if (n < 4 || n > 12) return 0;
     int counts[26] = { 0 };
@@ -381,6 +398,7 @@ static char findSnipeLetter(int pool[], int n) {
 }
 
 // Highest-priority word: lowest tier, then most popular (lowest rank).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static int bestGuess(int pool[], int n) {
     int best = pool[0];
     for (int i = 1; i < n; i++) {
@@ -392,12 +410,14 @@ static int bestGuess(int pool[], int n) {
 }
 
 // True if any survivor is Tier 1.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static bool hasTierOne(int pool[], int n) {
     for (int i = 0; i < n; i++) if (words[pool[i]].tier == 1) return true;
     return false;
 }
 
 // The random number for this turn. Stored per turn, so an undone turn repeats its move.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static unsigned int turnRandom(int attempt) {
     if (attempt < 0 || attempt >= MAX_ATTEMPTS + 2) return (unsigned int)rng();
     if (!turnHasDraw[attempt]) {
@@ -407,9 +427,9 @@ static unsigned int turnRandom(int attempt) {
     return (unsigned int)turnDraw[attempt];
 }
 
-// Pick one of bestChoices[0..count-1]. With VARIETY_BAND 0 it is the Python tie-break
-// (draw % count). Otherwise pick a random bucket first, so the KIND of question varies too,
-// then a random question from that bucket.
+// Pick one of bestChoices[0..count-1]. When VARIETY_BAND is 0, break ties directly;
+// otherwise pick a random bucket first, then a random question within that bucket.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static int pickChoice(int count, int attempt) {
     unsigned int draw = turnRandom(attempt);
     if (VARIETY_BAND == 0.0) return (int)(draw % (unsigned int)count);
@@ -437,6 +457,7 @@ static int pickChoice(int count, int attempt) {
 }
 
 // Make the current move a guess.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void setGuess(int wordIndex, string reason) {
     aiIsGuess    = true;
     aiGuessIndex = wordIndex;
@@ -445,6 +466,7 @@ static void setGuess(int wordIndex, string reason) {
 }
 
 // Make the current move a question.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static void setQuestion(const Question& q, string reason) {
     aiIsGuess       = false;
     aiGuessIndex    = -1;
@@ -455,6 +477,7 @@ static void setQuestion(const Question& q, string reason) {
 
 // Score every question; fill bestChoices with every question scoring at least
 // (1 - VARIETY_BAND) x the top score. Returns how many. (Band 0 = exact ties only.)
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 static int findBestQuestions(int pool[], int n, int attempt, double& bestScore) {
     bestScore = 0.0;
     for (int i = 0; i < questionCount; i++) {
@@ -479,6 +502,7 @@ static int findBestQuestions(int pool[], int n, int attempt, double& bestScore) 
 }
 
 // The core decision: hard rules, free-roll gamble, then the best-scoring question.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void aiNextMove(int pool[], int poolSize, int attempt) {
     int n = poolSize;
     int attemptsLeft = MAX_ATTEMPTS - attempt + 1;
@@ -514,12 +538,14 @@ void aiNextMove(int pool[], int poolSize, int attempt) {
 // ---------------------------------------------------------------- turn bookkeeping
 
 // Would this word answer YES to the current question (or is it the guessed word)?
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 bool aiAnswerFor(int wordIndex) {
     if (aiIsGuess) return wordIndex == aiGuessIndex;
     return evaluate(currentQuestion, words[wordIndex]);
 }
 
 // Remember which bucket this finished turn used (guesses use NO_BUCKET).
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void aiRecordTurn() {
     if (historySize >= MAX_ATTEMPTS + 2) return;
     bucketHistory[historySize] = aiIsGuess ? NO_BUCKET : currentQuestion.bucket;
@@ -527,11 +553,13 @@ void aiRecordTurn() {
 }
 
 // Undo: forget the last recorded bucket.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 void aiUndoTurn() {
     if (historySize > 0) historySize--;
 }
 
 // Play one game against a perfect player thinking of secretIndex.
+// Author: MUHAMAD ZAID IZZUDDIN BIN NAZRI (B152610366)
 int aiSimulateGame(int secretIndex) {
     int pool[MAX_WORDS];
     int size = wordTotal;
