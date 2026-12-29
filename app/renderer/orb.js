@@ -1,6 +1,6 @@
 'use strict';
 
-// Minimal WebGL particle sphere orb with Canvas 2D fallback (DESIGN_V2 section 5).
+// Minimal WebGL particle sphere orb with Canvas 2D fallback.
 // Zero external libraries, zero CDN, capped DPR <= 2, pauses when hidden or off-screen,
 // respects prefers-reduced-motion, and smoothly eases all state and parameter transitions.
 (function () {

@@ -670,7 +670,7 @@
     syncWordInfoPanelFocusable();
   }
 
-  // ---- Focus & strain derivation (DESIGN_V2 section 5) ----
+  // ---- Focus & strain derivation ----
   function deriveFocus(candidatesLeft, startCandidates) {
     if (typeof candidatesLeft !== 'number') return 0.46;
     const start = Math.max(2, Number(startCandidates) || candidatesLeft || 2);
@@ -689,7 +689,7 @@
     return 0.92;
   }
 
-  // ---- Thin attempt ring around the orb (DESIGN_V2 section 6) ----
+  // ---- Thin attempt ring around the orb ----
   function polarToCartesian(cx, cy, r, angleDeg) {
     const rad = (angleDeg * Math.PI) / 180;
     return {
@@ -763,7 +763,7 @@
     setRingVisible(currentScreen === 'game' || currentScreen === 'result');
   }
 
-  // ---- Status line readout (DESIGN_V2 section 7, toggled with I) ----
+  // ---- Status line readout (toggled with I) ----
   function renderStatusLine(candidatesLeft, attemptsLeft, maxAttempts) {
     statusReadoutEl.innerHTML = '';
     const parts = [];

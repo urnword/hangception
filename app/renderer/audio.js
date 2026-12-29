@@ -1,6 +1,6 @@
 'use strict';
 
-// Minimal offline Web Audio sound manager (DESIGN_V2.md section 10).
+// Minimal offline Web Audio sound manager.
 // - Starts AudioContext only after the first user click or key press.
 // - Synthesizes quiet sine/triangle sounds with gentle envelopes by default.
 // - Automatically overrides with local files in assets/sfx/<name>.(ogg|mp3|wav)

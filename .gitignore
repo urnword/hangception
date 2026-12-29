@@ -88,3 +88,31 @@ Testing/
 node_modules/
 app/dist/
 app/resources/engine/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Internal design docs & drafts
+DESIGN.md
+DESIGN_V2.md
+DESIGN*.md
+docs/report_updates.txt
+
+# AI assistant & agent files
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.cursor/
+.cursorrules
+.cursorignore
+.gemini/
+GEMINI.md
+.agent/
+.agents/
+AGENTS.md
+.windsurf/
+.windsurfrules
+.codex/
+.aider*
+.github/copilot-instructions.md

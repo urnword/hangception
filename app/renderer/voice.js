@@ -1,6 +1,6 @@
 'use strict';
 
-// Dry, observant AI copy (DESIGN_V2.md section 9).
+// Dry, observant AI copy.
 // Edit all phrasing in LINES below; the engine's question text is always kept intact and unchanged.
 (function () {
   // Focus threshold (0..1) where "I'm close." appears once per game.
