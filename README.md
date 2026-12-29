@@ -1,6 +1,6 @@
 # Hangception x Hackception
 
-A Reverse Hangman word-guessing game built on a modular C++11 engine. Taking cues from **Akinator** and **Wordle**, it flips classic word-guessing on its head: you silently pick a secret word from a category, and the engine works to deduce it through yes/no spelling questions (word length, vowels, repeated letters, starting letters) and direct word guesses.
+A word-guessing game built on a modular C++11 engine. Taking cues from **Akinator** and **Wordle**, it flips classic word-guessing on its head: you silently pick a secret word from a category, and the engine works to deduce it through yes/no spelling questions (word length, vowels, repeated letters, starting letters) and direct word guesses.
 
 You never type your secret word. Every computer turn—whether a question or a guess—costs 1 attempt (`MAX_ATTEMPTS = 9`). If the engine nails your word within 9 attempts, it wins; outlast all 9 attempts, and you win.
 
